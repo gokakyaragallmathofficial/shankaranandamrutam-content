@@ -54,6 +54,7 @@ for fest in sorted(os.listdir('photos')):
     thumb_dir = os.path.join('thumbs', fest)
     os.makedirs(thumb_dir, exist_ok=True)
     added_before = {p['name']: p.get('added', today) for p in old.get(fest, [])}
+    at_before = {p['name']: p.get('at') for p in old.get(fest, [])}
     entries = []
     for name in sorted(os.listdir(src_dir)):
         path = os.path.join(src_dir, name)
@@ -87,10 +88,15 @@ for fest in sorted(os.listdir('photos')):
             with Image.open(tpath) as im:
                 save_jpg(im, thumb, THUMB, 78)
         added = added_before.get(target)
+        at = at_before.get(target)
         if added is None:
             added = today
+            at = int(datetime.datetime.now(IST).timestamp())
             new_counts[fest] = new_counts.get(fest, 0) + 1
-        entries.append({'name': target, 'added': added, 'w': w, 'h': h})
+        entry = {'name': target, 'added': added, 'w': w, 'h': h}
+        if at:
+            entry['at'] = at  # when it was uploaded (seconds), for the app's 🔔 timeline
+        entries.append(entry)
     # Remove small copies of photos that were deleted.
     keep = {e['name'] for e in entries}
     for t in os.listdir(thumb_dir):
