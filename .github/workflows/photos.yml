@@ -54,7 +54,7 @@ jobs:
       - name: Update the app's feed (new-photo notes)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: python tools/feed.py
+        run: python tools/feed.py --photos
 
       - name: Send the notification
         if: steps.build.outputs.new != '' && github.event_name == 'push'
