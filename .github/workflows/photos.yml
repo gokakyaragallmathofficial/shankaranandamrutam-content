@@ -1,0 +1,59 @@
+# Runs by itself whenever photos are uploaded into the "photos" folder.
+# 1. Waits 3 minutes, so several uploads close together become one notification.
+# 2. Makes the photos a sensible size, makes small copies (thumbs), updates index.json.
+# 3. Sends one "New photos" notification to the app (if the Firebase key is set).
+name: Update photos
+
+on:
+  push:
+    branches: [main]
+    paths: ['photos/**']
+  workflow_dispatch:
+
+concurrency:
+  group: photos
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for more uploads
+        if: github.event_name == 'push'
+        run: sleep 180
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install tools
+        run: pip install pillow pillow-heif google-auth requests
+
+      - name: Resize photos, make small copies, update index.json
+        id: build
+        run: python tools/build_index.py
+
+      - name: Save the changes
+        run: |
+          git config user.name "photo-helper"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A photos thumbs index.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update photo list"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+
+      - name: Send the notification
+        if: steps.build.outputs.new != '' && github.event_name == 'push'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          NEW_PHOTOS: ${{ steps.build.outputs.new }}
+        run: python tools/notify.py
