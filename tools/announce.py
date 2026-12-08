@@ -6,6 +6,8 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 now = datetime.datetime.now(IST)
 FILE = 'announcements.json'
@@ -70,51 +72,10 @@ def firebase():
     return _session
 
 
-def fs_value(v):
-    if isinstance(v, bool):
-        return {'booleanValue': v}
-    if isinstance(v, int):
-        return {'integerValue': str(v)}
-    return {'stringValue': '' if v is None else str(v)}
-
-
 def sync_firestore():
-    """Makes Firestore's "announcements" exactly match announcements.json (never stops the rest)."""
-    try:
-        _sync_firestore()
-    except Exception as e:  # the notification and GitHub copy still go ahead
-        print('Firestore could not be updated:', e)
-
-
-def _sync_firestore():
-    fb = firebase()
-    if not fb:
-        print('No Firebase key set: Firestore not updated.')
-        return
-    pid, s = fb
-    base = f'https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents/announcements'
-    existing, token = [], None
-    while True:
-        r = s.get(base, params={'pageSize': 300, **({'pageToken': token} if token else {})}, timeout=30)
-        if r.status_code == 404:
-            break
-        r.raise_for_status()
-        j = r.json()
-        existing += [d['name'].rsplit('/', 1)[1] for d in j.get('documents', [])]
-        token = j.get('nextPageToken')
-        if not token:
-            break
-    keep = {a['id'] for a in items}
-    for doc in existing:
-        if doc not in keep:
-            s.delete(f'{base}/{doc}', timeout=30).raise_for_status()
-            print('Firestore: removed', doc)
-    for a in items:
-        fields = {k: fs_value(a.get(k)) for k in ('id', 'title', 'message', 'date', 'sent', 'image')}
-        if isinstance(a.get('days'), int) and a['days'] > 0:
-            fields['days'] = fs_value(a['days'])
-        s.patch(f'{base}/{a["id"]}', json={'fields': fields}, timeout=30).raise_for_status()
-    print(f'Firestore: {len(items)} announcement(s) saved.')
+    """Rewrites the app's feed document (see feed.py)."""
+    import feed
+    feed.publish(firebase())
 
 
 # ---------- main ----------
@@ -164,7 +125,7 @@ if not KEY:
     print('No Firebase key set: saved, but no notification sent.')
     sys.exit(0)
 
-# Firestore first, so the app already has it when the notification arrives.
+# The feed first, so the app already has it when the notification arrives.
 sync_firestore()
 
 import requests
