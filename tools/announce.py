@@ -94,7 +94,8 @@ creds = service_account.Credentials.from_service_account_info(
 creds.refresh(Request())
 repo = os.environ.get('GITHUB_REPOSITORY', 'gokakyaragallmathofficial/shankaranandamrutam-content')
 notification = {'title': title, 'body': message}
-android_notif = {'channel_id': 'announcements', 'tag': aid}
+android_notif = {'channel_id': 'announcements', 'tag': aid,
+                 'click_action': 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'}  # tap opens the 🔔 list
 if photo:
     url = f'https://raw.githubusercontent.com/{repo}/main/announcements/{requests.utils.quote(photo)}'
     notification['image'] = url

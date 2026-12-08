@@ -41,7 +41,8 @@ for lang in ('kn', 'mr', 'hi', 'en'):
         'notification': {'title': TITLE[lang], 'body': body},
         'data': {'type': 'photos', 'festival': single},
         'android': {'priority': 'high',
-                    'notification': {'channel_id': 'announcements', 'tag': 'new-photos'}},
+                    'notification': {'channel_id': 'announcements', 'tag': 'new-photos',
+                                     'click_action': 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'}},
     }}
     r = requests.post(url, headers=headers, json=msg, timeout=30)
     print(lang, r.status_code, r.text[:200])
