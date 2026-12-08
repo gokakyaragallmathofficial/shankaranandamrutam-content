@@ -1,0 +1,60 @@
+# The "Send announcement" form: Actions → Send announcement → Run workflow.
+# Saves the announcement where the app reads it (announcements.json) and sends the notification.
+name: Send announcement
+
+on:
+  workflow_dispatch:
+    inputs:
+      title:
+        description: 'Title (ಶೀರ್ಷಿಕೆ)'
+        required: true
+      message:
+        description: 'Message (ಸಂದೇಶ). For a new line type //'
+        required: true
+      event_date:
+        description: 'Event date, optional, like 2027-02-18 (shown until 1 month after it)'
+        required: false
+        default: ''
+      photo:
+        description: 'Photo, optional: file name you uploaded into the announcements folder'
+        required: false
+        default: ''
+
+concurrency:
+  group: announcements
+
+permissions:
+  contents: write
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install google-auth requests
+      - name: Save and send
+        env:
+          ACTION: add
+          TITLE: ${{ inputs.title }}
+          MESSAGE: ${{ inputs.message }}
+          EVENT_DATE: ${{ inputs.event_date }}
+          PHOTO: ${{ inputs.photo }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/announce.py
+      - name: Save the changes
+        env:
+          TITLE: ${{ inputs.title }}
+        run: |
+          git config user.name "announcement-helper"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add announcements.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Announcement: $TITLE"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
