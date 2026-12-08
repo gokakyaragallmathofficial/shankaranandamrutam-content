@@ -18,7 +18,17 @@ if os.path.exists(FILE):
 items = data.get('announcements', [])
 
 
+def sent_at(a):
+    try:
+        return datetime.datetime.strptime(a.get('id', ''), '%Y%m%d-%H%M%S').replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
 def until(a):
+    days = a.get('days')
+    if isinstance(days, int) and days > 0 and sent_at(a):
+        return sent_at(a) + datetime.timedelta(days=days)
     base = a.get('date') or a.get('sent') or now.strftime('%Y-%m-%d')
     try:
         d = datetime.datetime.strptime(base, '%Y-%m-%d').replace(tzinfo=IST)
@@ -52,10 +62,19 @@ if photo and not os.path.exists(os.path.join('announcements', photo)):
     photo = ''
 if not title:
     sys.exit('A title is needed.')
+days_text = os.environ.get('SHOW_DAYS', '').strip()
+days = 0
+if days_text:
+    if re.fullmatch(r'\d{1,3}', days_text) and 1 <= int(days_text) <= 365:
+        days = int(days_text)
+    else:
+        print(f'Show for "{days_text}" is not a number from 1 to 365; using the usual 1 month.')
 
 aid = now.strftime('%Y%m%d-%H%M%S')
 items.append({'id': aid, 'title': title, 'message': message, 'date': date,
               'sent': now.strftime('%Y-%m-%d'), 'image': photo})
+if days:
+    items[-1]['days'] = days
 data['announcements'] = items
 json.dump(data, open(FILE, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print('Saved announcement', aid)
@@ -75,15 +94,18 @@ creds = service_account.Credentials.from_service_account_info(
 creds.refresh(Request())
 repo = os.environ.get('GITHUB_REPOSITORY', 'gokakyaragallmathofficial/shankaranandamrutam-content')
 notification = {'title': title, 'body': message}
-android_notif = {'channel_id': 'announcements'}
+android_notif = {'channel_id': 'announcements', 'tag': aid}
 if photo:
     url = f'https://raw.githubusercontent.com/{repo}/main/announcements/{requests.utils.quote(photo)}'
     notification['image'] = url
 msg = {'message': {
     'topic': 'all',
     'notification': notification,
-    'data': {'type': 'announcement', 'announcement': aid, 'date': date, 'image': photo},
-    'android': {'priority': 'high', 'notification': android_notif},
+    'data': {'type': 'announcement', 'announcement': aid, 'date': date, 'image': photo,
+             'days': str(days) if days else ''},
+    'android': {'priority': 'high', 'notification': android_notif,
+                # Phones that were off the whole time don't get it after it has ended (FCM keeps it 28 days at most).
+                'ttl': f'{min(days * 86400, 2419200) if days else 2419200}s'},
 }}
 r = requests.post(f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
                   headers={'Authorization': f'Bearer {creds.token}', 'Content-Type': 'application/json'},
