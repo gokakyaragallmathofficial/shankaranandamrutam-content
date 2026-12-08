@@ -15,6 +15,10 @@ on:
         description: 'Event date, optional, like 2027-02-18 (shown until 1 month after it)'
         required: false
         default: ''
+      show_days:
+        description: 'Show for (days), optional, 1 to 365. Empty = 1 month (or 1 month after the event date)'
+        required: false
+        default: ''
       photo:
         description: 'Photo, optional: file name you uploaded into the announcements folder'
         required: false
@@ -43,6 +47,7 @@ jobs:
           TITLE: ${{ inputs.title }}
           MESSAGE: ${{ inputs.message }}
           EVENT_DATE: ${{ inputs.event_date }}
+          SHOW_DAYS: ${{ inputs.show_days }}
           PHOTO: ${{ inputs.photo }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: python tools/announce.py
