@@ -1,4 +1,5 @@
-"""Adds (or removes) an announcement in announcements.json and sends the notification."""
+"""Adds (or removes) an announcement: saves it in announcements.json (GitHub) and in
+Firestore (what the app reads first; no delay), then sends the notification."""
 import datetime
 import json
 import os
@@ -8,6 +9,7 @@ import sys
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 now = datetime.datetime.now(IST)
 FILE = 'announcements.json'
+OPEN = 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'  # tap opens the 🔔 list
 
 data = {'announcements': []}
 if os.path.exists(FILE):
@@ -37,8 +39,87 @@ def until(a):
     return d + datetime.timedelta(days=31)
 
 
-# Drop the ones whose month is over.
-items = [a for a in items if until(a) >= now]
+def save():
+    data['announcements'] = items
+    json.dump(data, open(FILE, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+
+
+# ---------- Firebase ----------
+
+KEY = os.environ.get('FIREBASE_SERVICE_ACCOUNT', '').strip()
+_session = None
+
+
+def firebase():
+    """(project id, authorised requests session), or None when no key is set."""
+    global _session
+    if not KEY:
+        return None
+    if _session is None:
+        import requests
+        from google.oauth2 import service_account
+        from google.auth.transport.requests import Request
+        info = json.loads(KEY)
+        creds = service_account.Credentials.from_service_account_info(info, scopes=[
+            'https://www.googleapis.com/auth/firebase.messaging',
+            'https://www.googleapis.com/auth/datastore'])
+        creds.refresh(Request())
+        s = requests.Session()
+        s.headers.update({'Authorization': f'Bearer {creds.token}', 'Content-Type': 'application/json'})
+        _session = (info['project_id'], s)
+    return _session
+
+
+def fs_value(v):
+    if isinstance(v, bool):
+        return {'booleanValue': v}
+    if isinstance(v, int):
+        return {'integerValue': str(v)}
+    return {'stringValue': '' if v is None else str(v)}
+
+
+def sync_firestore():
+    """Makes Firestore's "announcements" exactly match announcements.json (never stops the rest)."""
+    try:
+        _sync_firestore()
+    except Exception as e:  # the notification and GitHub copy still go ahead
+        print('Firestore could not be updated:', e)
+
+
+def _sync_firestore():
+    fb = firebase()
+    if not fb:
+        print('No Firebase key set: Firestore not updated.')
+        return
+    pid, s = fb
+    base = f'https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents/announcements'
+    existing, token = [], None
+    while True:
+        r = s.get(base, params={'pageSize': 300, **({'pageToken': token} if token else {})}, timeout=30)
+        if r.status_code == 404:
+            break
+        r.raise_for_status()
+        j = r.json()
+        existing += [d['name'].rsplit('/', 1)[1] for d in j.get('documents', [])]
+        token = j.get('nextPageToken')
+        if not token:
+            break
+    keep = {a['id'] for a in items}
+    for doc in existing:
+        if doc not in keep:
+            s.delete(f'{base}/{doc}', timeout=30).raise_for_status()
+            print('Firestore: removed', doc)
+    for a in items:
+        fields = {k: fs_value(a.get(k)) for k in ('id', 'title', 'message', 'date', 'sent', 'image')}
+        if isinstance(a.get('days'), int) and a['days'] > 0:
+            fields['days'] = fs_value(a['days'])
+        s.patch(f'{base}/{a["id"]}', json={'fields': fields}, timeout=30).raise_for_status()
+    print(f'Firestore: {len(items)} announcement(s) saved.')
+
+
+# ---------- main ----------
+
+items = [a for a in items if until(a) >= now]  # drop the ones whose time is over
 
 title = os.environ.get('TITLE', '').strip()
 action = os.environ.get('ACTION', 'add')
@@ -47,8 +128,8 @@ if action == 'remove':
     before = len(items)
     items = [a for a in items if a.get('title', '').strip() != title]
     print(f'Removed {before - len(items)} announcement(s) titled: {title}')
-    data['announcements'] = items
-    json.dump(data, open(FILE, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    save()
+    sync_firestore()
     sys.exit(0)
 
 message = os.environ.get('MESSAGE', '').replace(' // ', '\n').replace('//', '\n').strip()
@@ -71,34 +152,28 @@ if days_text:
         print(f'Show for "{days_text}" is not a number from 1 to 365; using the usual 1 month.')
 
 aid = now.strftime('%Y%m%d-%H%M%S')
-items.append({'id': aid, 'title': title, 'message': message, 'date': date,
-              'sent': now.strftime('%Y-%m-%d'), 'image': photo})
+item = {'id': aid, 'title': title, 'message': message, 'date': date,
+        'sent': now.strftime('%Y-%m-%d'), 'image': photo}
 if days:
-    items[-1]['days'] = days
-data['announcements'] = items
-json.dump(data, open(FILE, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    item['days'] = days
+items.append(item)
+save()
 print('Saved announcement', aid)
 
-key = os.environ.get('FIREBASE_SERVICE_ACCOUNT', '').strip()
-if not key:
+if not KEY:
     print('No Firebase key set: saved, but no notification sent.')
     sys.exit(0)
 
-import requests
-from google.oauth2 import service_account
-from google.auth.transport.requests import Request
+# Firestore first, so the app already has it when the notification arrives.
+sync_firestore()
 
-info = json.loads(key)
-creds = service_account.Credentials.from_service_account_info(
-    info, scopes=['https://www.googleapis.com/auth/firebase.messaging'])
-creds.refresh(Request())
+import requests
+pid, s = firebase()
 repo = os.environ.get('GITHUB_REPOSITORY', 'gokakyaragallmathofficial/shankaranandamrutam-content')
 notification = {'title': title, 'body': message}
-android_notif = {'channel_id': 'announcements', 'tag': aid,
-                 'click_action': 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'}  # tap opens the 🔔 list
+android_notif = {'channel_id': 'announcements', 'tag': aid, 'click_action': OPEN}
 if photo:
-    url = f'https://raw.githubusercontent.com/{repo}/main/announcements/{requests.utils.quote(photo)}'
-    notification['image'] = url
+    notification['image'] = f'https://raw.githubusercontent.com/{repo}/main/announcements/{requests.utils.quote(photo)}'
 msg = {'message': {
     'topic': 'all',
     'notification': notification,
@@ -109,9 +184,7 @@ msg = {'message': {
                 # Phones that were off the whole time don't get it after it has ended (FCM keeps it 28 days at most).
                 'ttl': f'{min(days * 86400, 2419200) if days else 2419200}s'},
 }}
-r = requests.post(f"https://fcm.googleapis.com/v1/projects/{info['project_id']}/messages:send",
-                  headers={'Authorization': f'Bearer {creds.token}', 'Content-Type': 'application/json'},
-                  json=msg, timeout=30)
+r = s.post(f'https://fcm.googleapis.com/v1/projects/{pid}/messages:send', json=msg, timeout=30)
 print('Notification:', r.status_code, r.text[:300])
 if r.status_code != 200:
     sys.exit('The notification could not be sent.')
