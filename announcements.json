@@ -1,1 +1,12 @@
-{"announcements": []}
+{
+ "announcements": [
+  {
+   "id": "20261208-230328",
+   "title": "Test announcement / ಪರೀಕ್ಷೆ",
+   "message": "This is a test from the app developer.\nIt will be removed shortly.",
+   "date": "",
+   "sent": "2026-12-08",
+   "image": ""
+  }
+ ]
+}
