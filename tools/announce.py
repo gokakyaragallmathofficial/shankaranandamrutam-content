@@ -103,6 +103,7 @@ msg = {'message': {
     'topic': 'all',
     'notification': notification,
     'data': {'type': 'announcement', 'announcement': aid, 'date': date, 'image': photo,
+             'title': title, 'body': message,  # so the app can list it the moment it is tapped
              'days': str(days) if days else ''},
     'android': {'priority': 'high', 'notification': android_notif,
                 # Phones that were off the whole time don't get it after it has ended (FCM keeps it 28 days at most).
