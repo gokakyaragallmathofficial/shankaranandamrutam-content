@@ -75,7 +75,7 @@ def firebase():
 def sync_firestore():
     """Rewrites the app's feed document (see feed.py)."""
     import feed
-    feed.publish(firebase())
+    feed.publish(firebase(), 'announcements')
 
 
 # ---------- main ----------
@@ -131,7 +131,16 @@ sync_firestore()
 import requests
 pid, s = firebase()
 repo = os.environ.get('GITHUB_REPOSITORY', 'gokakyaragallmathofficial/shankaranandamrutam-content')
-notification = {'title': title, 'body': message}
+# FCM allows 4 KB per message. Kannada text takes 3 bytes a letter, so a long message must be
+# shortened in the notification itself; the full text is in the app (from the feed).
+def short(text, limit=1500):
+    b = text.encode('utf-8')
+    if len(b) <= limit:
+        return text
+    return b[:limit].decode('utf-8', 'ignore').rstrip() + '…'
+
+
+notification = {'title': short(title, 300), 'body': short(message)}
 android_notif = {'channel_id': 'announcements', 'tag': aid, 'click_action': OPEN}
 if photo:
     notification['image'] = f'https://raw.githubusercontent.com/{repo}/main/announcements/{requests.utils.quote(photo)}'
@@ -139,7 +148,6 @@ msg = {'message': {
     'topic': 'all',
     'notification': notification,
     'data': {'type': 'announcement', 'announcement': aid, 'date': date, 'image': photo,
-             'title': title, 'body': message,  # so the app can list it the moment it is tapped
              'days': str(days) if days else ''},
     'android': {'priority': 'high', 'notification': android_notif,
                 # Phones that were off the whole time don't get it after it has ended (FCM keeps it 28 days at most).

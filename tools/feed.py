@@ -1,5 +1,6 @@
 """Writes the app's feed: ONE Firestore document (feed/main) holding everything the 🔔 list shows —
-current announcements and new-photo notes. The app listens to this one document, so it updates
+field "announcements" (written by the announcement actions) and field "photos" (written by the
+photo action). The app listens to this one document, so it updates
 within seconds and each phone costs one read per change. Run after announcements.json or
 index.json changes."""
 import datetime
@@ -75,10 +76,14 @@ def photo_items(now):
 
 
 def build(now=None):
+    """Both parts, newest first (for --print and tests)."""
     now = now or datetime.datetime.now(IST)
     items = announcement_items(now) + photo_items(now)
     items.sort(key=lambda i: i['time'], reverse=True)
     return items
+
+
+PARTS = {'announcements': announcement_items, 'photos': photo_items}
 
 
 def value(v):
@@ -93,10 +98,14 @@ def value(v):
     return {'stringValue': '' if v is None else str(v)}
 
 
-def publish(session=None):
-    """Writes feed/main. Never raises: a failure is printed and the caller carries on."""
+def publish(session=None, part='announcements'):
+    """Writes ONE part of feed/main ('announcements' or 'photos'), leaving the other part as it is,
+    so the photo and announcement actions can never overwrite each other's items even when they
+    run at the same time. Never raises: a failure is printed and the caller carries on."""
     try:
-        items = build()
+        now = datetime.datetime.now(IST)
+        items = PARTS[part](now)
+        items.sort(key=lambda i: i['time'], reverse=True)
         if session is None:
             key = os.environ.get('FIREBASE_SERVICE_ACCOUNT', '').strip()
             if not key:
@@ -114,10 +123,13 @@ def publish(session=None):
             session = (info['project_id'], s)
         pid, s = session
         url = f'https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents/feed/main'
-        body = {'fields': {'items': value(items), 'updated': value(ms(datetime.datetime.now(IST)))}}
-        r = s.patch(url, json=body, timeout=30)
+        body = {'fields': {part: value(items), 'updated': value(ms(now))}}
+        # updateMask: only this part (and "updated") change; "items" from the first version goes.
+        params = [('updateMask.fieldPaths', part), ('updateMask.fieldPaths', 'updated'),
+                  ('updateMask.fieldPaths', 'items')]
+        r = s.patch(url, params=params, json=body, timeout=30)
         r.raise_for_status()
-        print(f'Feed updated: {len(items)} item(s).')
+        print(f'Feed updated: {len(items)} {part}.')
         return True
     except Exception as e:
         print('Feed could not be updated:', e)
@@ -128,4 +140,4 @@ if __name__ == '__main__':
     if '--print' in sys.argv:
         print(json.dumps(build(), ensure_ascii=False, indent=1))
     else:
-        publish()
+        publish(part='photos' if '--photos' in sys.argv else 'announcements')
