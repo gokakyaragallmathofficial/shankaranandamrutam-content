@@ -65,12 +65,21 @@ def _summary(text):
             f.write(text + '\n')
 
 
-def _marker(kind, payload):
-    """result/<kind>-<base64> : the dashboard reads the artifact's name (no extra permission needed)."""
+def _encode(payload):
     raw = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    code = base64.urlsafe_b64encode(raw).decode().rstrip('=')
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+
+def _marker(kind, payload):
+    """result/<kind>-<base64>: the dashboard reads the result artifact's name (no extra permission
+    needed). Names are limited in length, so a long message is shortened to fit."""
+    msg = str(payload.get('message', ''))
+    code = _encode(payload)
+    while len(code) > 230 and msg:
+        msg = msg[:max(0, len(msg) - 10)]
+        code = _encode({**payload, 'message': msg + '…'})
     os.makedirs('result', exist_ok=True)
-    name = f'{kind}-{code}'[:240]
+    name = f'{kind}-{code}'
     with open('result/result.json', 'w', encoding='utf-8') as f:
         json.dump({'ok': kind == 'ok', **payload}, f, ensure_ascii=False)
     out = os.environ.get('GITHUB_OUTPUT')
