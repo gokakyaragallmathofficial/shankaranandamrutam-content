@@ -134,3 +134,17 @@ def test_notify_choice(monkeypatch):
         monkeypatch.setenv('NOTIFY', v)
         assert A.notify_choice(True) is (True if want is None else want)
         assert A.notify_choice(False) is (False if want is None else want)
+
+
+def test_video_feed_parse(monkeypatch):
+    import videos, requests
+    xml = b'''<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+ <entry><id>yt:video:AAAAAAAAAAA</id><yt:videoId>AAAAAAAAAAA</yt:videoId><title>\xe0\xb2\xad\xe0\xb2\x9c\xe0\xb2\xa8\xe0\xb3\x86 1</title><published>2026-12-09T10:00:00+00:00</published></entry>
+ <entry><yt:videoId>BBBBBBBBBBB</yt:videoId><title>Two</title><published>2026-12-08T10:00:00+00:00</published></entry>
+</feed>'''
+    class R: status_code = 200; content = xml
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: R())
+    got = videos.feed('channel_id=x')
+    assert [g[0] for g in got] == ['AAAAAAAAAAA', 'BBBBBBBBBBB']
+    assert got[0][1] == 'ಭಜನೆ 1'
