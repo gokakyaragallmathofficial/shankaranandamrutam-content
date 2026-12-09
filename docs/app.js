@@ -373,7 +373,9 @@ async function annForm(id) {
       <label>Show for (days, optional, 1–365${a ? ', counted from when it was sent' : ''})<input type="number" name="days" min="1" max="365" value="${esc(a && a.days ? a.days : '')}"></label>
       <label>Photo (optional) <span class="hint">To add a new one, <a href="https://github.com/${OWNER}/${REPO}/upload/main/announcements" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form.</span>
         <select name="photo">${photoOpts}</select></label>
-      ${a ? `<p class="hint">Only what you change is sent. No new notification goes out; the app shows “Edited · date, time”.</p>` : ''}
+      ${a ? `<label class="check"><input type="checkbox" name="notify"> Notify again <span class="hint">(send the updated announcement as a new notification)</span></label>`
+          : `<label class="check"><input type="checkbox" name="notify" checked> Notify devotees <span class="hint">(untick to save silently: it still shows in the app)</span></label>`}
+      ${a ? `<p class="hint">Only what you change is saved. The app shows “Edited · date, time”.</p>` : ''}
       <div class="err"></div>
       <div class="buttons"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="saveBtn" value="default">${a ? 'Save changes' : 'Send to everyone'}</button></div>
     </div>
@@ -381,6 +383,7 @@ async function annForm(id) {
   const val = () => ({
     title: f.title.value.trim(), message: f.message.value.replace(/\r/g, '').trim(), date: f.date.value,
     days: f.days.value.trim(), photo: f.photo.value, clearDate: f.clearDate ? f.clearDate.checked : false,
+    notify: f.notify.checked,
   });
   const preview = () => {
     const v = val();
@@ -392,8 +395,9 @@ async function annForm(id) {
     const sent = a ? sentAt(a) : Date.now();
     const days = parseInt(v.days, 10);
     const end = days >= 1 && days <= 365 ? sent + days * DAY : (dayStart(date) ?? sent) + 31 * DAY;
-    $('#pvNotif').hidden = !!a; // an edit sends no notification
-    $('#pvNotif').innerHTML = `<b>${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
+    $('#pvNotif').hidden = !v.notify; // the phone notification, only when one will be sent
+    $('#pvNotif').innerHTML = `<b>${a ? '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: ' : ''}${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
+    $('#saveBtn').textContent = a ? (v.notify ? 'Save and notify again' : 'Save changes') : (v.notify ? 'Send to everyone' : 'Save without notification');
     $('#pv').innerHTML = (v.photo ? `<img src="${RAW_IMG + encodeURIComponent(v.photo)}" alt="">` : '')
       + `<h3>${esc(v.title || 'Title')}</h3>`
       + (date ? `<div class="d">📅 ${esc(fmtDate(date))}</div>` : '')
@@ -431,9 +435,12 @@ async function saveAnn(a, v, f) {
   $('#saveBtn').disabled = true;
   if (!(await freshAnn())) { $('#dlg').close(); if (a) annForm(a.id); return; }
   if (!a) {
-    if (S.target === 'live' && !confirm('Send this announcement and its notification to every devotee now?')) { $('#saveBtn').disabled = false; return; }
+    const ask = v.notify ? 'Send this announcement and its notification to every devotee now?'
+                         : 'Add this announcement to the app now, without a notification?';
+    if (S.target === 'live' && !confirm(ask)) { $('#saveBtn').disabled = false; return; }
     $('#dlg').close();
-    await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, show_days: v.days, photo: v.photo }, v.title);
+    await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, show_days: v.days, photo: v.photo,
+                              notify: v.notify ? 'true' : 'false' }, v.title);
     return;
   }
   const inputs = { id: a.id };
@@ -445,6 +452,10 @@ async function saveAnn(a, v, f) {
   if (!v.photo && a.image) inputs.clear_photo = 'true';
   else if (v.photo && v.photo !== a.image) inputs.photo = v.photo;
   if (Object.keys(inputs).length === 1) { err.textContent = 'Nothing has changed.'; $('#saveBtn').disabled = false; return; }
+  if (v.notify) {
+    if (S.target === 'live' && !confirm('Save the changes and send the announcement to every devotee again as a notification?')) { $('#saveBtn').disabled = false; return; }
+    inputs.notify = 'true';
+  }
   $('#dlg').close();
   await startForm('edit', inputs, `${a.id} (${Object.keys(inputs).filter(k => k !== 'id').join(', ')})`);
 }

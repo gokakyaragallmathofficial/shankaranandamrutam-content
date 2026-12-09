@@ -124,3 +124,13 @@ class BulkPaste(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_notify_choice(monkeypatch):
+    import announcements as A
+    monkeypatch.delenv('NOTIFY', raising=False)
+    assert A.notify_choice(True) is True and A.notify_choice(False) is False
+    for v, want in [('true', True), ('false', False), ('', None)]:
+        monkeypatch.setenv('NOTIFY', v)
+        assert A.notify_choice(True) is (True if want is None else want)
+        assert A.notify_choice(False) is (False if want is None else want)

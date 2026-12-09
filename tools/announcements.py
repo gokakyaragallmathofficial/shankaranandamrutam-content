@@ -5,8 +5,8 @@ like 20261209-133000). Removing moves the file to announcements/archive/ – not
 announcements/state.json holds a version number that goes up with every change.
 
 Every change: checks → save in GitHub (commit names the action, the ID and who did it) →
-rewrite the app's feed (Firestore feed/main, "announcements" part) → only then, for a new
-announcement, the notification. With TARGET=test everything goes to test/… and feed/test,
+rewrite the app's feed (Firestore feed/main, "announcements" part) → only then the notification,
+if asked for: NOTIFY (Send: on unless "false"; Edit: off unless "true", "Notify again"). With TARGET=test everything goes to test/… and feed/test,
 which only the test copy of the app reads.
 
 Usage: python tools/announcements.py create|edit|archive|list|sync|migrate
@@ -222,10 +222,14 @@ def send(msg):
     return r.status_code == 200
 
 
-def notify_new(a):
+EDITED_PREFIX = '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: '
+
+
+def notify_new(a, edited=False):
     import requests
     days = a.get('days') or 0
-    notification = {'title': short(a['title'], 300), 'body': short(a['message'])}
+    title = (EDITED_PREFIX if edited else '') + a['title']
+    notification = {'title': short(title, 300), 'body': short(a['message'])}
     if a.get('image'):
         notification['image'] = f'https://raw.githubusercontent.com/{REPO}/main/{PHOTO_DIR}/{requests.utils.quote(a["image"])}'
     msg = {
@@ -240,6 +244,14 @@ def notify_new(a):
     }
     if not send(msg):
         raise Fail('Saved and shown in the app, but the notification could not be sent.')
+
+
+def notify_choice(default):
+    """The form's notify checkbox; blank means the form's default."""
+    v = env('NOTIFY').strip().lower()
+    if not v:
+        return default
+    return v in ('true', 'yes', '1', 'on')
 
 
 def nudge(kind, aid):
@@ -267,6 +279,7 @@ def create():
     date = check_date(env('EVENT_DATE'))
     days = check_days(env('SHOW_DAYS'))
     photo = check_photo(env('PHOTO'))
+    notify = notify_choice(True)
     firebase()  # the key must work before anything is saved
     t = now()
     created = {}
@@ -286,16 +299,19 @@ def create():
         created.update(a)
         return aid
 
-    aid, sha = save_with_retry(apply, lambda aid: f'Announcement create: {aid}', [f'{root()}announcements'])
+    aid, sha = save_with_retry(apply, lambda aid: f'Announcement create: {aid}' + ('' if notify else ' (no notification)'),
+                               [f'{root()}announcements'])
     publish_feed()
-    notify_new(created)
+    if notify:
+        notify_new(created)
     say(f'**ID:** `{aid}`')
     say(f'**Title:** {title}')
     say(f'**Shown until:** {until(created).strftime("%d %b %Y, %I:%M %p")}')
     if date:
         say(f'**Event date:** {date} (reminders a week and a day before, 8 am)')
     say(f'**Target:** {target()}')
-    finish_ok(f'Announcement sent: {aid}', id=aid)
+    say('**Notification:** ' + ('sent' if notify else 'not sent (saved silently; it is in the app)'))
+    finish_ok(f'Announcement sent: {aid}' if notify else f'Announcement saved without notification: {aid}', id=aid)
 
 
 def edit():
@@ -310,6 +326,7 @@ def edit():
         raise Fail('Choose either a new event date or "Clear event date", not both.')
     if clear_photo and photo:
         raise Fail('Choose either a new photo or "Clear photo", not both.')
+    notify = notify_choice(False)
     firebase()
     changes = []
     old_date = {}
@@ -339,21 +356,27 @@ def edit():
             a['image'] = ''; changes.append('photo cleared')
         if not changes:
             raise Fail('Nothing to change: every field was blank or the same as now.')
+        if notify and until(a) < now():
+            raise Fail('This announcement has already ended, so "Notify again" cannot send it. '
+                       'Also set a longer "Show for (days)" to bring it back, or untick "Notify again".')
         a['edited'] = now().isoformat(timespec='seconds')
         a['edited_by'] = actor()
         write_json(p, a)
         bump()
         return a
 
-    a, sha = save_with_retry(apply, f'Announcement edit: {aid}', [f'{root()}announcements'])
+    a, sha = save_with_retry(apply, f'Announcement edit: {aid}' + (' (notified again)' if notify else ''),
+                             [f'{root()}announcements'])
     publish_feed()
     if old_date.get('date', '') != a.get('date', ''):
         nudge('changed', aid)  # phones re-plan the event reminders now
+    if notify:
+        notify_new(a, edited=True)
     say(f'**ID:** `{aid}`')
     say('**Changed:** ' + ', '.join(changes))
     end = until(a)
     say(f'**Shown until:** {end.strftime("%d %b %Y, %I:%M %p")}' + (' (already ended)' if end < now() else ''))
-    say('No new notification was sent.')
+    say('**Notification:** ' + ('sent again with the changes' if notify else 'none (saved silently)'))
     finish_ok(f'Announcement edited: {aid}', id=aid)
 
 
