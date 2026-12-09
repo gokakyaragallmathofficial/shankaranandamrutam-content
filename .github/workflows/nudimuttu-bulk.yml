@@ -10,6 +10,10 @@ on:
       lines:
         description: 'Lines like 29, https://youtu.be/… separated by ;'
         required: true
+      notify:
+        description: 'Send a notification about the new video(s)'
+        type: boolean
+        default: true
       target:
         description: 'Where: live (devotees) or test (only the test copy of the app)'
         type: choice
@@ -39,6 +43,7 @@ jobs:
         id: act
         env:
           TARGET: ${{ inputs.target || 'live' }}
+          NOTIFY: ${{ inputs.notify }}
           LINES: ${{ inputs.lines }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: python tools/nudimuttu.py bulk

@@ -92,6 +92,44 @@ def publish():
     write_versioned(doc, {'items': items}, 'nudimuttuSeq', int(data.get('seq', 0)))
 
 
+NAME = {'kn': 'ನುಡಿಮುತ್ತು', 'en': 'Amulya Vachan', 'hi': 'अमूल्य वचन', 'mr': 'अमूल्य वचन'}
+TITLE = {'kn': '🎬 ಹೊಸ ನುಡಿಮುತ್ತು ವೀಡಿಯೊ', 'en': '🎬 New Nudimuttu video',
+         'hi': '🎬 नया अमूल्य वचन वीडियो', 'mr': '🎬 नवीन अमूल्य वचन व्हिडिओ'}
+TITLE_MANY = {'kn': '🎬 ಹೊಸ ನುಡಿಮುತ್ತು ವೀಡಿಯೊಗಳು', 'en': '🎬 New Nudimuttu videos',
+              'hi': '🎬 नए अमूल्य वचन वीडियो', 'mr': '🎬 नवीन अमूल्य वचन व्हिडिओ'}
+
+
+def notify(added):
+    """One notification for newly added links: [(number, entry)]. Tapping it opens that Nudimuttu.
+    Live: one per app language (topics lang_kn …); test: only the test app (topic test)."""
+    if not added or os.environ.get('NOTIFY', 'true').strip().lower() in ('false', 'no', '0', 'off'):
+        return
+    pid, s = firebase()
+    nums = sorted({int(n) for n, _ in added})
+    first = str(nums[0])
+    langs = ['kn', 'en'] if target() == 'test' else ['kn', 'mr', 'hi', 'en']
+    for lang in langs:
+        if len(added) == 1:
+            n, e = added[0]
+            title, body = TITLE[lang], f'{NAME[lang]} {n}: {e.get("title") or ""}'.strip()
+        else:
+            title = TITLE_MANY[lang]
+            body = f'{len(added)} × {NAME[lang]} ' + ', '.join(str(x) for x in nums)
+        msg = {'message': {
+            'topic': 'test' if target() == 'test' else f'lang_{lang}',
+            'notification': {'title': title, 'body': body},
+            'data': {'type': 'nudimuttu', 'number': first},
+            'android': {'priority': 'high', 'ttl': '604800s',
+                        'notification': {'channel_id': 'announcements', 'tag': 'nudimuttu-' + first,
+                                         'click_action': 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'}},
+        }}
+        if len(added) == 1:
+            msg['message']['notification']['image'] = f'https://i.ytimg.com/vi/{added[0][1]["id"]}/hqdefault.jpg'
+        r = s.post(f'https://fcm.googleapis.com/v1/projects/{pid}/messages:send', json=msg, timeout=30)
+        print('Notification', lang, r.status_code, r.text[:200])
+    say('A notification was sent' + (' to the test app.' if target() == 'test' else ' to everyone.'))
+
+
 def done(headline, n):
     links = load()['items'].get(n, [])
     say(f'**Nudimuttu {n}** now has {len(links)} link(s):')
@@ -126,6 +164,7 @@ def add():
 
     save_with_retry(apply, f'Nudimuttu add: {n} {entry["id"]}', [f'{root()}nudimuttu'])
     publish()
+    notify([(n, entry)])
     done(f'Link added to Nudimuttu {n}', n)
 
 
@@ -263,6 +302,7 @@ def bulk():
 
     save_with_retry(apply, lambda k: f'Nudimuttu bulk: {k} links', [f'{root()}nudimuttu'])
     publish()
+    notify(added)
     say(f'**{len(added)} link(s) added**' + (f'; skipped {", ".join(skipped)}' if skipped else ''))
     for n, e in added:
         say(f'- Nudimuttu {n}: [{e.get("title") or e["id"]}](https://youtu.be/{e["id"]})')
