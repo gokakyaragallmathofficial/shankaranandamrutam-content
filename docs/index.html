@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ಶ್ರೀಶಂಕರಾನಂದಾಮೃತಮ್ · Admin</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">ಶ್ರೀಶಂಕರಾನಂದಾಮೃತಮ್ <span>Admin</span></div>
+  <nav id="nav" hidden>
+    <button data-page="ann" class="on">📢 Announcements</button>
+    <button data-page="nudi">▶ Nudimuttu videos</button>
+  </nav>
+  <div class="right" id="who" hidden>
+    <label class="where" title="Test changes reach only the test copy of the app">
+      <select id="target">
+        <option value="live">Live (devotees)</option>
+        <option value="test">Test (test app only)</option>
+      </select>
+    </label>
+    <button class="link" id="signout">Sign out</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<!-- Sign-in -->
+<main id="signin" class="page narrow" hidden>
+  <h1>Sign in</h1>
+  <p>This page starts the Math's checked GitHub forms. It never changes anything by itself.
+     It needs a GitHub access key for this repository only, pasted once on this device.</p>
+  <ol class="steps">
+    <li><a id="makeKey" target="_blank" rel="noopener">Open GitHub's key page</a> (name, 1 year, and the two permissions are filled in).</li>
+    <li>Under <b>Repository access</b> choose <b>Only select repositories</b> → <b>shankaranandamrutam-content</b>.</li>
+    <li>Check: <b>Actions: Read and write</b>, <b>Contents: Read-only</b>. Tap <b>Generate token</b> and copy it.</li>
+  </ol>
+  <label>Access key<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+  <label>Expires on (as GitHub shows it)<input id="expiry" type="date"></label>
+  <button class="primary" id="signinBtn">Sign in</button>
+  <p id="signinMsg" class="msg"></p>
+</main>
+
+<!-- Announcements -->
+<main id="ann" class="page" hidden>
+  <div class="cols">
+    <section>
+      <div class="tabs" id="annTabs">
+        <button data-tab="live" class="on">Live <span></span></button>
+        <button data-tab="ended">Ended <span></span></button>
+        <button data-tab="archived">Archived <span></span></button>
+        <button class="primary new" id="newBtn">＋ New announcement</button>
+      </div>
+      <div id="annList" class="list"></div>
+    </section>
+    <aside>
+      <h3>Progress</h3>
+      <div id="runs" class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<!-- Nudimuttu -->
+<main id="nudi" class="page" hidden>
+  <div class="cols">
+    <section>
+      <div class="row">
+        <input id="nudiSearch" type="search" placeholder="Search by number or text…">
+        <button id="bulkBtn">Bulk paste</button>
+      </div>
+      <div id="nudiList" class="list"></div>
+    </section>
+    <aside>
+      <h3>Progress</h3>
+      <div id="runs2" class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<!-- Dialog -->
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
