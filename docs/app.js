@@ -392,6 +392,7 @@ async function annForm(id) {
     const sent = a ? sentAt(a) : Date.now();
     const days = parseInt(v.days, 10);
     const end = days >= 1 && days <= 365 ? sent + days * DAY : (dayStart(date) ?? sent) + 31 * DAY;
+    $('#pvNotif').hidden = !!a; // an edit sends no notification
     $('#pvNotif').innerHTML = `<b>${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
     $('#pv').innerHTML = (v.photo ? `<img src="${RAW_IMG + encodeURIComponent(v.photo)}" alt="">` : '')
       + `<h3>${esc(v.title || 'Title')}</h3>`
