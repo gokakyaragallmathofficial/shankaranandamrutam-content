@@ -1,0 +1,60 @@
+# Actions → Nudimuttu: Remove link → Run workflow.
+# Removes one link, or all links of a Nudimuttu.
+name: "Nudimuttu: Remove link"
+run-name: "Remove link: ${{ inputs.number }}${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: 'Nudimuttu number (1 to 103)'
+        required: true
+      which:
+        description: 'Which link: its position (1, 2, …) or the link itself'
+        required: false
+        default: ''
+      all:
+        description: 'Remove ALL links of this Nudimuttu'
+        type: boolean
+        default: false
+      target:
+        description: 'Where: live (devotees) or test (only the test copy of the app)'
+        type: choice
+        options: [live, test]
+        default: live
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Nudimuttu: Remove link"
+        id: act
+        env:
+          TARGET: ${{ inputs.target || 'live' }}
+          NUMBER: ${{ inputs.number }}
+          WHICH: ${{ inputs.which }}
+          ALL: ${{ inputs.all }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/nudimuttu.py remove
+      # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
+      - if: always() && steps.act.outputs.result_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.act.outputs.result_name }}
+          path: result/result.json
+          retention-days: 3

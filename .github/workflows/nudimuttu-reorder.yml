@@ -1,0 +1,65 @@
+# Actions → Nudimuttu: Reorder links → Run workflow.
+# Either type the new order (like 3,1,2) or move one link (Which + New position).
+name: "Nudimuttu: Reorder links"
+run-name: "Reorder: ${{ inputs.number }}${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: 'Nudimuttu number (1 to 103)'
+        required: true
+      order:
+        description: 'New order of the positions, like 3,1,2'
+        required: false
+        default: ''
+      which:
+        description: 'Which link: its position (1, 2, …) or the link itself'
+        required: false
+        default: ''
+      position:
+        description: 'New position for that link'
+        required: false
+        default: ''
+      target:
+        description: 'Where: live (devotees) or test (only the test copy of the app)'
+        type: choice
+        options: [live, test]
+        default: live
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Nudimuttu: Reorder links"
+        id: act
+        env:
+          TARGET: ${{ inputs.target || 'live' }}
+          NUMBER: ${{ inputs.number }}
+          ORDER: ${{ inputs.order }}
+          WHICH: ${{ inputs.which }}
+          POSITION: ${{ inputs.position }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/nudimuttu.py move
+      # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
+      - if: always() && steps.act.outputs.result_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.act.outputs.result_name }}
+          path: result/result.json
+          retention-days: 3

@@ -1,0 +1,85 @@
+# Actions → Announcement: Edit → Run workflow.
+# Fill in the ID and only what should change; blank boxes keep the old value. No new notification.
+name: "Announcement: Edit"
+run-name: "Edit: ${{ inputs.id }}${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: 'ID, like 20261209-133000 (see Announcement: List)'
+        required: true
+      title:
+        description: 'New title (blank = keep)'
+        required: false
+        default: ''
+      message:
+        description: 'New message, // for a new paragraph (blank = keep)'
+        required: false
+        default: ''
+      event_date:
+        description: 'New event date like 2027-02-18 (blank = keep)'
+        required: false
+        default: ''
+      show_days:
+        description: 'New Show for (days), 1 to 365, counted from when it was sent (blank = keep)'
+        required: false
+        default: ''
+      photo:
+        description: 'New photo file name (blank = keep)'
+        required: false
+        default: ''
+      clear_event_date:
+        description: 'Clear event date (no reminders)'
+        type: boolean
+        default: false
+      clear_photo:
+        description: 'Clear photo'
+        type: boolean
+        default: false
+      target:
+        description: 'Where: live (devotees) or test (only the test copy of the app)'
+        type: choice
+        options: [live, test]
+        default: live
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Announcement: Edit"
+        id: act
+        env:
+          TARGET: ${{ inputs.target || 'live' }}
+          ID: ${{ inputs.id }}
+          TITLE: ${{ inputs.title }}
+          MESSAGE: ${{ inputs.message }}
+          EVENT_DATE: ${{ inputs.event_date }}
+          SHOW_DAYS: ${{ inputs.show_days }}
+          PHOTO: ${{ inputs.photo }}
+          CLEAR_EVENT_DATE: ${{ inputs.clear_event_date }}
+          CLEAR_PHOTO: ${{ inputs.clear_photo }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/announcements.py edit
+      # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
+      - if: always() && steps.act.outputs.result_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.act.outputs.result_name }}
+          path: result/result.json
+          retention-days: 3

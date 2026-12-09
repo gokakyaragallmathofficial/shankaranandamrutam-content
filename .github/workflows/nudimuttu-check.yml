@@ -1,0 +1,48 @@
+# Actions → Nudimuttu: Check videos → Run workflow.
+# Runs every Monday: refreshes titles and takes out videos that are no longer public (kept in the file).
+name: "Nudimuttu: Check videos"
+run-name: "Check videos${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Where: live (devotees) or test (only the test copy of the app)'
+        type: choice
+        options: [live, test]
+        default: live
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+  schedule:
+    - cron: '30 0 * * 1'
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Nudimuttu: Check videos"
+        id: act
+        env:
+          TARGET: ${{ inputs.target || 'live' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/nudimuttu.py check
+      # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
+      - if: always() && steps.act.outputs.result_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.act.outputs.result_name }}
+          path: result/result.json
+          retention-days: 3

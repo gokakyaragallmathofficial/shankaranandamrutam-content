@@ -1,0 +1,450 @@
+"""Announcements: create, list, edit and archive by ID.
+
+Each announcement is one file, announcements/items/<ID>.json (ID = when it was sent, India time,
+like 20261209-133000). Removing moves the file to announcements/archive/ – nothing is erased.
+announcements/state.json holds a version number that goes up with every change.
+
+Every change: checks → save in GitHub (commit names the action, the ID and who did it) →
+rewrite the app's feed (Firestore feed/main, "announcements" part) → only then, for a new
+announcement, the notification. With TARGET=test everything goes to test/… and feed/test,
+which only the test copy of the app reads.
+
+Usage: python tools/announcements.py create|edit|archive|list|sync|migrate
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import (IST, REPO, Fail, actor, finish_ok, firebase, ms, now, read_json, root, run,
+                    save_with_retry, say, target, write_json, write_versioned, clean_text)
+
+TITLE_MAX = 120
+MESSAGE_MAX = 5000
+PHOTO_DIR = 'announcements'          # photos are uploaded here (shared by live and test)
+PHOTO_EXTS = ('.jpg', '.jpeg', '.png', '.webp')
+FEED_MAX_BYTES = 900_000              # a Firestore document holds at most 1 MiB
+OPEN = 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'  # tap opens the 🔔 list
+ID_RE = re.compile(r'^\d{8}-\d{6}$')
+
+
+def folder(kind):
+    return f'{root()}announcements/{kind}'
+
+
+def state_path():
+    return f'{root()}announcements/state.json'
+
+
+# ---------- rules (also used by the tests) ----------
+
+def sent_at(a):
+    try:
+        return datetime.datetime.strptime(a.get('id', ''), '%Y%m%d-%H%M%S').replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
+def day_start(ymd):
+    try:
+        return datetime.datetime.strptime(ymd or '', '%Y-%m-%d').replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
+def until(a):
+    """When it leaves the app: "Show for (days)" after it was sent, else one month after the
+    event date (or after it was sent)."""
+    days = a.get('days')
+    sent = sent_at(a) or day_start(a.get('sent')) or now()
+    if isinstance(days, int) and days > 0:
+        return sent + datetime.timedelta(days=days)
+    base = day_start(a.get('date')) or day_start(a.get('sent')) or sent
+    return base + datetime.timedelta(days=31)
+
+
+def check_title(title):
+    title = (title or '').strip()
+    if not title:
+        raise Fail('A title is needed.')
+    if '\n' in title:
+        raise Fail('The title must be one line.')
+    if len(title) > TITLE_MAX:
+        raise Fail(f'The title is {len(title)} letters long; at most {TITLE_MAX} are allowed.')
+    return title
+
+
+def check_message(message, required=True):
+    # "//" starts a new paragraph (but not the // inside a link like https://…)
+    message = clean_text(re.sub(r'(?<![:/])[ \t]*//(?!/)[ \t]*', '\n', message or ''))
+    if required and not message:
+        raise Fail('A message is needed.')
+    if len(message) > MESSAGE_MAX:
+        raise Fail(f'The message is {len(message)} letters long; at most {MESSAGE_MAX} are allowed.')
+    return message
+
+
+def check_date(text, today=None):
+    text = (text or '').strip()
+    if not text:
+        return ''
+    if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', text):
+        raise Fail(f'Event date "{text}" is not like 2027-02-18 (year-month-day).')
+    try:
+        d = datetime.date.fromisoformat(text)
+    except ValueError:
+        raise Fail(f'Event date "{text}" is not a real date.')
+    today = today or now().date()
+    if d < today:
+        raise Fail(f'Event date {text} has already passed.')
+    if d > today + datetime.timedelta(days=3 * 366):
+        raise Fail(f'Event date {text} is more than 3 years away; please check the year.')
+    return text
+
+
+def check_days(text):
+    text = str(text or '').strip()
+    if not text:
+        return 0
+    if not re.fullmatch(r'\d{1,3}', text) or not 1 <= int(text) <= 365:
+        raise Fail(f'Show for (days) "{text}" must be a whole number from 1 to 365.')
+    return int(text)
+
+
+def check_photo(name, photo_dir=PHOTO_DIR):
+    name = (name or '').strip()
+    if not name:
+        return ''
+    if '/' in name or '\\' in name or name.startswith('.'):
+        raise Fail(f'Photo "{name}": type only the file name, like Invitation.jpeg.')
+    if not name.lower().endswith(PHOTO_EXTS):
+        raise Fail(f'Photo "{name}" must be a .jpg, .jpeg, .png or .webp file.')
+    if not os.path.isfile(os.path.join(photo_dir, name)):
+        have = sorted(f for f in os.listdir(photo_dir) if f.lower().endswith(PHOTO_EXTS)) if os.path.isdir(photo_dir) else []
+        hint = f' Files there: {", ".join(have)}.' if have else ''
+        raise Fail(f'Photo "{name}" is not in the announcements folder (names must match exactly, '
+                   f'including capitals).{hint}')
+    return name
+
+
+def check_id(text):
+    text = (text or '').strip()
+    if not ID_RE.fullmatch(text):
+        raise Fail(f'ID "{text}" is not like 20261209-133000.')
+    return text
+
+
+def feed_item(a):
+    sent = sent_at(a) or (day_start(a.get('sent')) or now()) + datetime.timedelta(hours=12)
+    item = {'kind': 'announcement', 'id': a['id'], 'title': a.get('title', ''),
+            'message': a.get('message', ''), 'date': a.get('date', ''),
+            'image': a.get('image', ''), 'time': ms(sent), 'until': ms(until(a))}
+    if isinstance(a.get('days'), int) and a['days'] > 0:
+        item['days'] = a['days']
+    edited = a.get('edited')
+    if edited:
+        try:
+            item['edited'] = ms(datetime.datetime.fromisoformat(edited))
+        except ValueError:
+            pass
+    return item
+
+
+# ---------- files ----------
+
+def load(kind):
+    out = []
+    d = folder(kind)
+    if not os.path.isdir(d):
+        return out
+    for f in sorted(os.listdir(d)):
+        if f.endswith('.json'):
+            a = read_json(os.path.join(d, f), None)
+            if isinstance(a, dict) and a.get('id'):
+                out.append(a)
+    return out
+
+
+def path_of(kind, aid):
+    return f'{folder(kind)}/{aid}.json'
+
+
+def bump():
+    st = read_json(state_path(), {'seq': 0})
+    st['seq'] = int(st.get('seq', 0)) + 1
+    write_json(state_path(), st)
+    return st['seq']
+
+
+def seq():
+    return int(read_json(state_path(), {'seq': 0}).get('seq', 0))
+
+
+def live_feed(at=None):
+    at = at or now()
+    items = [feed_item(a) for a in load('items') if until(a) >= at]
+    items.sort(key=lambda i: i['time'], reverse=True)
+    return items
+
+
+def publish_feed():
+    """Rewrites the app's feed from the newest saved announcements."""
+    items = live_feed()
+    size = len(json.dumps(items, ensure_ascii=False).encode('utf-8'))
+    if size > FEED_MAX_BYTES:
+        raise Fail(f'Saved, but the live announcements are too long together ({size // 1000} kB) for '
+                   'the app; please shorten or remove some.')
+    doc = 'feed/test' if target() == 'test' else 'feed/main'
+    write_versioned(doc, {'announcements': items}, 'announcementsSeq', seq())
+    return items
+
+
+# ---------- notifications ----------
+
+def short(text, limit=1500):
+    b = text.encode('utf-8')
+    if len(b) <= limit:
+        return text
+    return b[:limit].decode('utf-8', 'ignore').rstrip() + '…'
+
+
+def topic():
+    return 'test' if target() == 'test' else 'all'
+
+
+def send(msg):
+    pid, s = firebase()
+    r = s.post(f'https://fcm.googleapis.com/v1/projects/{pid}/messages:send', json={'message': msg}, timeout=30)
+    print('Notification:', r.status_code, r.text[:300])
+    return r.status_code == 200
+
+
+def notify_new(a):
+    import requests
+    days = a.get('days') or 0
+    notification = {'title': short(a['title'], 300), 'body': short(a['message'])}
+    if a.get('image'):
+        notification['image'] = f'https://raw.githubusercontent.com/{REPO}/main/{PHOTO_DIR}/{requests.utils.quote(a["image"])}'
+    msg = {
+        'topic': topic(),
+        'notification': notification,
+        'data': {'type': 'announcement', 'announcement': a['id'], 'date': a.get('date', ''),
+                 'image': a.get('image', ''), 'days': str(days) if days else ''},
+        'android': {'priority': 'high',
+                    'notification': {'channel_id': 'announcements', 'tag': a['id'], 'click_action': OPEN},
+                    # Phones that were off the whole time don't get it after it has ended.
+                    'ttl': f'{min(days * 86400, 2419200) if days else 2419200}s'},
+    }
+    if not send(msg):
+        raise Fail('Saved and shown in the app, but the notification could not be sent.')
+
+
+def nudge(kind, aid):
+    """A silent message: phones fetch the feed now (re-plan reminders, clear a removed one). Nothing is shown."""
+    try:
+        send({'topic': topic(), 'data': {'type': kind, 'announcement': aid},
+              'android': {'priority': 'high', 'ttl': '86400s'}})
+    except Exception as e:  # the 8 am check catches up anyway
+        print('Silent update not sent:', e)
+
+
+# ---------- actions ----------
+
+def env(name):
+    return os.environ.get(name, '')
+
+
+def truthy(name):
+    return env(name).strip().lower() in ('true', 'yes', '1', 'on')
+
+
+def create():
+    title = check_title(env('TITLE'))
+    message = check_message(env('MESSAGE'))
+    date = check_date(env('EVENT_DATE'))
+    days = check_days(env('SHOW_DAYS'))
+    photo = check_photo(env('PHOTO'))
+    firebase()  # the key must work before anything is saved
+    t = now()
+    created = {}
+
+    def apply():
+        aid = now().strftime('%Y%m%d-%H%M%S')
+        while os.path.exists(path_of('items', aid)) or os.path.exists(path_of('archive', aid)):
+            t2 = datetime.datetime.strptime(aid, '%Y%m%d-%H%M%S') + datetime.timedelta(seconds=1)
+            aid = t2.strftime('%Y%m%d-%H%M%S')
+        a = {'id': aid, 'title': title, 'message': message, 'date': date, 'image': photo,
+             'sent': aid[:4] + '-' + aid[4:6] + '-' + aid[6:8], 'sent_by': actor()}
+        if days:
+            a['days'] = days
+        write_json(path_of('items', aid), a)
+        bump()
+        created.clear()
+        created.update(a)
+        return aid
+
+    aid, sha = save_with_retry(apply, lambda aid: f'Announcement create: {aid}', [f'{root()}announcements'])
+    publish_feed()
+    notify_new(created)
+    say(f'**ID:** `{aid}`')
+    say(f'**Title:** {title}')
+    say(f'**Shown until:** {until(created).strftime("%d %b %Y, %I:%M %p")}')
+    if date:
+        say(f'**Event date:** {date} (reminders a week and a day before, 8 am)')
+    say(f'**Target:** {target()}')
+    finish_ok(f'Announcement sent: {aid}', id=aid)
+
+
+def edit():
+    aid = check_id(env('ID'))
+    title = check_title(env('TITLE')) if env('TITLE').strip() else None
+    message = check_message(env('MESSAGE')) if env('MESSAGE').strip() else None
+    date = check_date(env('EVENT_DATE')) if env('EVENT_DATE').strip() else None
+    days = check_days(env('SHOW_DAYS')) if env('SHOW_DAYS').strip() else None
+    photo = check_photo(env('PHOTO')) if env('PHOTO').strip() else None
+    clear_date, clear_photo = truthy('CLEAR_EVENT_DATE'), truthy('CLEAR_PHOTO')
+    if clear_date and date:
+        raise Fail('Choose either a new event date or "Clear event date", not both.')
+    if clear_photo and photo:
+        raise Fail('Choose either a new photo or "Clear photo", not both.')
+    firebase()
+    changes = []
+    old_date = {}
+
+    def apply():
+        p = path_of('items', aid)
+        if not os.path.exists(p):
+            if os.path.exists(path_of('archive', aid)):
+                raise Fail(f'Announcement {aid} was removed (archived); it cannot be edited.')
+            raise Fail(f'No announcement has the ID {aid}. Use "List announcements" to see the IDs.')
+        a = read_json(p, None)
+        old_date['date'] = a.get('date', '')
+        changes.clear()
+        if title is not None and title != a.get('title'):
+            a['title'] = title; changes.append('title')
+        if message is not None and message != a.get('message'):
+            a['message'] = message; changes.append('message')
+        if date is not None and date != a.get('date'):
+            a['date'] = date; changes.append(f'event date → {date}')
+        if clear_date and a.get('date'):
+            a['date'] = ''; changes.append('event date cleared')
+        if days is not None and days != a.get('days'):
+            a['days'] = days; changes.append(f'show for {days} days')
+        if photo is not None and photo != a.get('image'):
+            a['image'] = photo; changes.append(f'photo → {photo}')
+        if clear_photo and a.get('image'):
+            a['image'] = ''; changes.append('photo cleared')
+        if not changes:
+            raise Fail('Nothing to change: every field was blank or the same as now.')
+        a['edited'] = now().isoformat(timespec='seconds')
+        a['edited_by'] = actor()
+        write_json(p, a)
+        bump()
+        return a
+
+    a, sha = save_with_retry(apply, f'Announcement edit: {aid}', [f'{root()}announcements'])
+    publish_feed()
+    if old_date.get('date', '') != a.get('date', ''):
+        nudge('changed', aid)  # phones re-plan the event reminders now
+    say(f'**ID:** `{aid}`')
+    say('**Changed:** ' + ', '.join(changes))
+    end = until(a)
+    say(f'**Shown until:** {end.strftime("%d %b %Y, %I:%M %p")}' + (' (already ended)' if end < now() else ''))
+    say('No new notification was sent.')
+    finish_ok(f'Announcement edited: {aid}', id=aid)
+
+
+def archive():
+    aid = check_id(env('ID'))
+    firebase()
+
+    def apply():
+        src = path_of('items', aid)
+        if not os.path.exists(src):
+            if os.path.exists(path_of('archive', aid)):
+                raise Fail(f'Announcement {aid} was already removed.')
+            raise Fail(f'No announcement has the ID {aid}. Nothing was changed.')
+        a = read_json(src, None)
+        a['archived'] = now().isoformat(timespec='seconds')
+        a['archived_by'] = actor()
+        os.makedirs(folder('archive'), exist_ok=True)
+        write_json(path_of('archive', aid), a)
+        os.remove(src)
+        bump()
+        return a
+
+    a, sha = save_with_retry(apply, f'Announcement archive: {aid}', [f'{root()}announcements'])
+    publish_feed()
+    nudge('removed', aid)  # phones drop it (and its notification and reminders) now
+    say(f'**ID:** `{aid}` – {a.get("title", "")}')
+    say(f'Moved to `{folder("archive")}/` (kept, not erased). It leaves the app within seconds.')
+    finish_ok(f'Announcement removed: {aid}', id=aid)
+
+
+def table(rows, with_end=True):
+    out = ['| ID | Title | Sent | Event date | Ends |', '|---|---|---|---|---|']
+    for a in rows:
+        title = a.get('title', '').replace('|', '\\|')
+        end = a.get('archived', '')[:10] if not with_end else until(a).strftime('%Y-%m-%d %H:%M')
+        out.append(f'| `{a["id"]}` | {title} | {a.get("sent", "")} | {a.get("date", "") or "–"} | {end} |')
+    return out
+
+
+def listing():
+    t = now()
+    items = load('items')
+    live = sorted([a for a in items if until(a) >= t], key=lambda a: a['id'], reverse=True)
+    ended = sorted([a for a in items if until(a) < t], key=lambda a: a['id'], reverse=True)
+    arch = sorted(load('archive'), key=lambda a: a['id'], reverse=True)
+    say(f'### 🟢 Live ({len(live)})')
+    for l in table(live): say(l)
+    say(f'\n### ⏹ Ended ({len(ended)}) – edit "Show for (days)" to bring one back')
+    for l in table(ended): say(l)
+    say(f'\n### 🗄 Archived ({len(arch)})')
+    for l in table(arch, with_end=False): say(l)
+    finish_ok(f'{len(live)} live, {len(ended)} ended, {len(arch)} archived ({target()})')
+
+
+def sync():
+    """Rewrites the feed from the saved files (repairs a feed that failed to update)."""
+    items = publish_feed()
+    finish_ok(f'Feed rewritten: {len(items)} live announcements ({target()})')
+
+
+def migrate():
+    """One time: announcements.json → one file per announcement, same IDs."""
+    def apply():
+        data = read_json('announcements.json', {'announcements': []})
+        n = 0
+        for a in data.get('announcements', []):
+            if not ID_RE.fullmatch(a.get('id', '')):
+                continue
+            if os.path.exists(path_of('items', a['id'])) or os.path.exists(path_of('archive', a['id'])):
+                continue
+            a = dict(a)
+            a.setdefault('sent_by', 'migrated')
+            write_json(path_of('items', a['id']), a)
+            n += 1
+        if os.path.exists('announcements.json'):
+            os.remove('announcements.json')
+        if n:
+            bump()
+        return n
+
+    n, sha = save_with_retry(apply, 'Announcements migrate: one file per ID',
+                             ['announcements', 'announcements.json'])
+    say(f'{n} announcements moved to announcements/items/.')
+    if os.environ.get('FIREBASE_SERVICE_ACCOUNT'):
+        publish_feed()
+    finish_ok(f'Migrated {n} announcements')
+
+
+if __name__ == '__main__':
+    actions = {'create': create, 'edit': edit, 'archive': archive, 'list': listing,
+               'sync': sync, 'migrate': migrate}
+    if len(sys.argv) < 2 or sys.argv[1] not in actions:
+        sys.exit('Usage: announcements.py ' + '|'.join(actions))
+    run(actions[sys.argv[1]])

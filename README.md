@@ -17,11 +17,28 @@ To remove a photo: open it in its folder, tap **⋯ → Delete file**, then **Co
 
 Do not edit `thumbs/` or `index.json` – the helper keeps them up to date.
 
-## ಪ್ರಕಟಣೆ ಕಳುಹಿಸುವುದು / Send an announcement
+## ಪ್ರಕಟಣೆಗಳು / Announcements
 
-1. (Optional photo) Open the **announcements** folder → **Add file → Upload files** → upload the photo → **Commit changes**.
-2. Open **Actions → Send announcement → Run workflow**.
-3. Fill in Title, Message (type `//` for a new line), Event date (like `2027-02-18`, optional) and Photo (the file name, optional).
-4. Tap **Run workflow**. Within a minute everyone gets the notification, and it appears in the app's 🔔 list until one month after the event date.
+Easiest: the **admin dashboard** (see below). The same four forms are under **Actions**:
 
-To take one back: **Actions → Remove announcement → Run workflow**, type its exact title.
+| Form | What it does |
+|---|---|
+| **Announcement: Send** | Title, message (`//` = new paragraph), event date (optional), Show for (days, optional, 1–365), photo (optional). The run summary shows the new **ID** (like `20261209-133000`). |
+| **Announcement: List** | Table of live, ended and archived announcements with their IDs. |
+| **Announcement: Edit** | The ID plus only what should change (blank keeps the old value); "Clear event date" / "Clear photo". The app shows "Edited · date, time". No new notification. |
+| **Announcement: Remove** | By ID. The file moves to `announcements/archive/` (nothing is erased) and it leaves the app within seconds. |
+
+- Each announcement is one file: `announcements/items/<ID>.json`.
+- Photo: first upload it into the **announcements** folder (Add file → Upload files), then type its exact file name.
+- Everything is checked first (title, lengths, date, days, photo). On any problem the form turns red with the
+  reason, and nothing reaches devotees.
+- An announcement with an event date (and every festival) reminds devotees at 8 am, a week before and a day before.
+- **Where: test** sends only to the test copy of the app (`Shankaranandamrutam-Test`), never to devotees.
+
+## ನುಡಿಮುತ್ತು ವೀಡಿಯೊಗಳು / Nudimuttu videos
+
+YouTube links for each Nudimuttu, by its number (1–103), at most 10 each, in `nudimuttu/videos.json`.
+Forms: **Nudimuttu: Add link / Edit link / Reorder links / Remove link / Bulk paste**.
+Any YouTube link form works; other sites are refused; each video must be public. Bulk paste: lines like
+`29, https://youtu.be/…` (separate them with `;` in the GitHub form); one bad line and nothing is saved.
+Every Monday, **Nudimuttu: Check videos** takes out videos that are no longer public.

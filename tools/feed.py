@@ -25,32 +25,10 @@ def day_start(ymd):
 
 
 def announcement_items(now):
-    try:
-        data = json.load(open('announcements.json', encoding='utf-8'))
-    except Exception:
-        return []
-    out = []
-    for a in data.get('announcements', []):
-        aid = a.get('id', '')
-        try:
-            sent = datetime.datetime.strptime(aid, '%Y%m%d-%H%M%S').replace(tzinfo=IST)
-        except ValueError:
-            sent = (day_start(a.get('sent')) or now) + datetime.timedelta(hours=12)
-        days = a.get('days') if isinstance(a.get('days'), int) else 0
-        if days > 0:
-            until = sent + datetime.timedelta(days=days)
-        else:
-            base = day_start(a.get('date')) or day_start(a.get('sent')) or sent
-            until = base + datetime.timedelta(days=31)
-        if until < now:
-            continue
-        item = {'kind': 'announcement', 'id': aid, 'title': a.get('title', ''),
-                'message': a.get('message', ''), 'date': a.get('date', ''),
-                'image': a.get('image', ''), 'time': ms(sent), 'until': ms(until)}
-        if days > 0:
-            item['days'] = days
-        out.append(item)
-    return out
+    """Live announcements, from announcements/items/ (see announcements.py)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import announcements
+    return announcements.live_feed(now)
 
 
 def photo_items(now):
