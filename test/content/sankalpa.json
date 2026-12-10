@@ -1,11 +1,11 @@
 {
- "version": 1,
+ "version": 2,
  "enabled": true,
  "chapters": 51,
  "days": [
   {
    "from": 1,
-   "to": 8,
+   "to": 7,
    "note": {
     "kn": "",
     "mr": "",
@@ -14,7 +14,7 @@
    }
   },
   {
-   "from": 9,
+   "from": 8,
    "to": 16,
    "note": {
     "kn": "",
@@ -25,7 +25,7 @@
   },
   {
    "from": 17,
-   "to": 23,
+   "to": 22,
    "note": {
     "kn": "",
     "mr": "",
@@ -34,7 +34,7 @@
    }
   },
   {
-   "from": 24,
+   "from": 23,
    "to": 30,
    "note": {
     "kn": "",
