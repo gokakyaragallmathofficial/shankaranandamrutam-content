@@ -58,7 +58,8 @@
     "hi": "यरगल, सिंदगी",
     "en": "Yaragall, Sindagi"
    },
-   "map": "https://maps.app.goo.gl/sQ9FUZsvYqCiKpCVA"
+   "map": "https://maps.app.goo.gl/sQ9FUZsvYqCiKpCVA",
+   "theme": "maroon"
   },
   {
    "id": "guru-purnima",
@@ -304,5 +305,6 @@
    },
    "map": "https://www.google.com/maps/search/?api=1&query=Sri+Sadguru+Yaragall+Swami+Sansthan+Math+Mahalingadham+Gokak+Falls"
   }
- ]
+ ],
+ "version": 1
 }
