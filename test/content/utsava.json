@@ -1,6 +1,68 @@
 {
  "festivals": [
   {
+   "id": "aradhana",
+   "days": 1,
+   "dates": [
+    "2027-02-17"
+   ],
+   "name": {
+    "kn": "ಶ್ರೀ ಸದ್ಗುರು ಶಂಕರಾನಂದ ಸ್ವಾಮಿಗಳ ಆರಾಧನಾ ಮಹೋತ್ಸವ",
+    "mr": "श्री सद्गुरु शंकरानंद स्वामींचा आराधना महोत्सव",
+    "hi": "श्री सद्गुरु शंकरानंद स्वामीजी का आराधना महोत्सव",
+    "en": "Sri Sadguru Shankarananda Swamiji Aradhana Mahotsava"
+   },
+   "when": {
+    "kn": "ಮಾಘ ಶುದ್ಧ ತ್ರಯೋದಶಿ – 1 ದಿನ",
+    "mr": "माघ शुद्ध त्रयोदशी – १ दिवस",
+    "hi": "माघ शुक्ल त्रयोदशी – 1 दिन",
+    "en": "Magha Shukla Trayodashi – 1 day"
+   },
+   "programme": [
+    {
+     "title": {
+      "kn": "",
+      "mr": "",
+      "hi": "",
+      "en": ""
+     },
+     "items": {
+      "kn": [
+       "ಬೆಳಿಗ್ಗೆ: ಗ್ರಾಮ ಪ್ರದಕ್ಷಿಣೆ, ಹೋಮ, ಭಜನೆ, ಗೌರವ ಸಮರ್ಪಣೆ, ಆಶೀರ್ವಚನ",
+       "ಮಧ್ಯಾಹ್ನ: ಮಹಾಪ್ರಸಾದ",
+       "ಸಂಜೆ : ಭಜನೆ ಆರತಿ"
+      ],
+      "mr": [
+       "सकाळी: ग्राम प्रदक्षिणा, होम, भजन, गौरव समर्पण, आशीर्वचन",
+       "दुपारी: महाप्रसाद"
+      ],
+      "hi": [
+       "सुबह: ग्राम प्रदक्षिणा, होम, भजन, गौरव समर्पण, आशीर्वचन",
+       "दोपहर: महाप्रसाद"
+      ],
+      "en": [
+       "Morning: Grama pradakshina, Homa, Bhajana, Gourava samarpane, Ashirvachana",
+       "Noon: Mahaprasada"
+      ]
+     }
+    }
+   ],
+   "venue": {
+    "kn": "ಯರಗಲ್ ಸಿದ್ಧ ಶಂಕರಾನಂದ ಯೋಗಿ ಸಂಸ್ಥಾನ ಮಠ, ತಾ. ಸಿಂದಗಿ, ಜಿ. ವಿಜಯಪುರ",
+    "mr": "यरगल सिद्ध शंकरानंद योगी संस्थान मठ, ता. सिंदगी, जि. विजयपूर",
+    "hi": "यरगल सिद्ध शंकरानंद योगी संस्थान मठ, ता. सिंदगी, जि. विजयपुरा",
+    "en": "Yaragall Siddha Shankarananda Yogi Sansthan Math, Tq. Sindagi, Dist. Vijayapura"
+   },
+   "place": {
+    "kn": "ಯರಗಲ್, ಸಿಂದಗಿ",
+    "mr": "यरगल, सिंदगी",
+    "hi": "यरगल, सिंदगी",
+    "en": "Yaragall, Sindagi"
+   },
+   "map": "https://maps.app.goo.gl/sQ9FUZsvYqCiKpCVA",
+   "theme": "maroon"
+  },
+  {
    "id": "guru-purnima",
    "days": 1,
    "dates": [
@@ -64,67 +126,6 @@
     "en": "Mahalingadham, Gokak Falls"
    },
    "map": "https://www.google.com/maps/search/?api=1&query=Sri+Sadguru+Yaragall+Swami+Sansthan+Math+Mahalingadham+Gokak+Falls"
-  },
-  {
-   "id": "aradhana",
-   "days": 1,
-   "dates": [
-    "2027-02-17"
-   ],
-   "name": {
-    "kn": "ಶ್ರೀ ಸದ್ಗುರು ಶಂಕರಾನಂದ ಸ್ವಾಮಿಗಳ ಆರಾಧನಾ ಮಹೋತ್ಸವ",
-    "mr": "श्री सद्गुरु शंकरानंद स्वामींचा आराधना महोत्सव",
-    "hi": "श्री सद्गुरु शंकरानंद स्वामीजी का आराधना महोत्सव",
-    "en": "Sri Sadguru Shankarananda Swamiji Aradhana Mahotsava"
-   },
-   "when": {
-    "kn": "ಮಾಘ ಶುದ್ಧ ತ್ರಯೋದಶಿ – 1 ದಿನ",
-    "mr": "माघ शुद्ध त्रयोदशी – १ दिवस",
-    "hi": "माघ शुक्ल त्रयोदशी – 1 दिन",
-    "en": "Magha Shukla Trayodashi – 1 day"
-   },
-   "programme": [
-    {
-     "title": {
-      "kn": "",
-      "mr": "",
-      "hi": "",
-      "en": ""
-     },
-     "items": {
-      "kn": [
-       "ಬೆಳಿಗ್ಗೆ: ಗ್ರಾಮ ಪ್ರದಕ್ಷಿಣೆ, ಹೋಮ, ಭಜನೆ, ಗೌರವ ಸಮರ್ಪಣೆ, ಆಶೀರ್ವಚನ",
-       "ಮಧ್ಯಾಹ್ನ: ಮಹಾಪ್ರಸಾದ"
-      ],
-      "mr": [
-       "सकाळी: ग्राम प्रदक्षिणा, होम, भजन, गौरव समर्पण, आशीर्वचन",
-       "दुपारी: महाप्रसाद"
-      ],
-      "hi": [
-       "सुबह: ग्राम प्रदक्षिणा, होम, भजन, गौरव समर्पण, आशीर्वचन",
-       "दोपहर: महाप्रसाद"
-      ],
-      "en": [
-       "Morning: Grama pradakshina, Homa, Bhajana, Gourava samarpane, Ashirvachana",
-       "Noon: Mahaprasada"
-      ]
-     }
-    }
-   ],
-   "venue": {
-    "kn": "ಯರಗಲ್ ಸಿದ್ಧ ಶಂಕರಾನಂದ ಯೋಗಿ ಸಂಸ್ಥಾನ ಮಠ, ತಾ. ಸಿಂದಗಿ, ಜಿ. ವಿಜಯಪುರ",
-    "mr": "यरगल सिद्ध शंकरानंद योगी संस्थान मठ, ता. सिंदगी, जि. विजयपूर",
-    "hi": "यरगल सिद्ध शंकरानंद योगी संस्थान मठ, ता. सिंदगी, जि. विजयपुरा",
-    "en": "Yaragall Siddha Shankarananda Yogi Sansthan Math, Tq. Sindagi, Dist. Vijayapura"
-   },
-   "place": {
-    "kn": "ಯರಗಲ್, ಸಿಂದಗಿ",
-    "mr": "यरगल, सिंदगी",
-    "hi": "यरगल, सिंदगी",
-    "en": "Yaragall, Sindagi"
-   },
-   "map": "https://maps.app.goo.gl/sQ9FUZsvYqCiKpCVA",
-   "theme": "maroon"
   },
   {
    "id": "shravana-saptaha",
@@ -306,5 +307,5 @@
    "map": "https://www.google.com/maps/search/?api=1&query=Sri+Sadguru+Yaragall+Swami+Sansthan+Math+Mahalingadham+Gokak+Falls"
   }
  ],
- "version": 3
+ "version": 4
 }
