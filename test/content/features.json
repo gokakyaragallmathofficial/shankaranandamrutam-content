@@ -1,6 +1,6 @@
 {
- "version": 4,
- "family": false,
+ "version": 5,
+ "family": true,
  "prayers": true,
  "sevaReceipts": true,
  "sharePicture": true,
