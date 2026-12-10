@@ -418,9 +418,16 @@ def check_file(name, data):
             missing = [l for l in LANGS if not str((data.get(k) or {}).get(l, '')).strip()]
             if missing:
                 raise Fail(f'"{k}" is needed in all 4 languages (missing: {", ".join(missing)}).')
+        if len(data.get('social', [])) > 8:
+            raise Fail('At most 8 links.')
         for s in data.get('social', []):
             if not str(s.get('url', '')).startswith('https://'):
                 raise Fail('Every social link must start with https://')
+            if not re.fullmatch(r'[a-z_]{1,20}', str(s.get('type', ''))):
+                raise Fail('Every link needs a kind (YouTube, Instagram, …).')
+            missing = [l for l in LANGS if not str((s.get('label') or {}).get(l, '')).strip()]
+            if missing:
+                raise Fail(f'The name of {s.get("url")} is missing in: {", ".join(missing)}.')
         sw = str(data.get('sevaWhatsapp', '')).strip()
         if sw and not re.fullmatch(r'\+?\d{10,15}', sw.replace(' ', '').replace('-', '')):
             raise Fail('The seva booking WhatsApp number is not valid (like +91 99806 13267).')

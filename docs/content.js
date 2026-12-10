@@ -582,8 +582,9 @@ function contactForm(c) {
     ${four('name', 'Math name', c.name)}
     ${four('place', 'Address / place', c.place)}
     ${four('placeShort', 'Place (short)', c.placeShort)}
-    ${c.social.map((x, k) => `<div class="two"><label>${esc(x.label?.en || x.type)} link<input type="text" name="soc${k}" value="${esc(x.url)}"></label>
-      <label class="check"><input type="checkbox" name="socdel${k}"> Remove this link</label></div>`).join('')}`,
+    <fieldset class="four" style="grid-template-columns:1fr"><legend>Social and other links <span class="hint">(shown on the app's Contact page, in this order; at most ${SOCIAL_MAX})</span></legend>
+      <div id="socRows"></div>
+      <div><button type="button" id="socAdd">＋ Add a link</button></div></fieldset>`,
   f => {
     const g = n => (f.elements[n]?.value || '').trim();
     const d = JSON.parse(JSON.stringify(c));
@@ -595,14 +596,64 @@ function contactForm(c) {
     if (d.sevaWhatsapp && !/^\+?\d{10,15}$/.test(d.sevaWhatsapp.replace(/[\s-]/g, ''))) return 'The seva booking WhatsApp number is not valid (like +91 99806 13267).';
     if (!d.sevaWhatsapp && !c.sevaWhatsapp) delete d.sevaWhatsapp;
     for (const k of ['name', 'place']) { const m = missing4(d[k]); if (m.length) return `${k === 'name' ? 'Math name' : 'Address'} missing in: ${m.join(', ')}.`; }
-    d.social = c.social.map((x, k) => ({ ...x, url: g(`soc${k}`) })).filter((x, k) => !f.elements[`socdel${k}`].checked);
-    if (d.social.some(x => !x.url.startsWith('https://'))) return 'Every link must start with https://';
+    d.social = [];
+    for (const row of $$('.socrow', f)) {
+      const k = row.dataset.k, base = rows[k] || {};
+      if (f.elements[`socdel${k}`].checked) continue;
+      const x = { ...base, type: f.elements[`soct${k}`].value, url: g(`soc${k}`), label: readFour(f, `socl${k}`) };
+      if (!x.url) return 'A link is empty: fill it in or tick “Remove”.';
+      if (!x.url.startsWith('https://')) return `“${x.url}” must start with https://`;
+      const miss = missing4(x.label);
+      if (miss.length) return `The name of the ${x.url} link is missing in: ${miss.join(', ')}.`;
+      d.social.push(x);
+    }
+    if (d.social.length > SOCIAL_MAX) return `At most ${SOCIAL_MAX} links.`;
     if ([d.maps, d.whatsapp].some(u => u && !u.startsWith('https://'))) return 'Every link must start with https://';
     if (JSON.stringify(d) === JSON.stringify(c)) return 'Nothing has changed.';
     guard(() => saveFile('contact.json', d, 'Contact details', 'Save the contact details to the app?'));
     return '';
   });
+  const rows = c.social.map(x => ({ ...x }));
+  const host = $('#socRows');
+  const addRow = (x, k) => {
+    const el = document.createElement('div');
+    el.className = 'socrow'; el.dataset.k = k;
+    el.innerHTML = `<div class="two"><label>Kind<select name="soct${k}">${Object.entries(SOCIAL_TYPES).map(([t, v]) =>
+        `<option value="${t}" ${x.type === t ? 'selected' : ''}>${v.icon} ${v.en}${v.now ? '' : ' (needs the next app update)'}</option>`).join('')}</select></label>
+      <label>Link<input type="text" name="soc${k}" value="${esc(x.url || '')}" placeholder="https://…"></label></div>
+      ${four(`socl${k}`, 'Name shown in the app', x.label)}
+      <label class="check"><input type="checkbox" name="socdel${k}"> Remove this link</label><hr>`;
+    host.appendChild(el);
+    const sel = $(`[name=soct${k}]`, el);
+    sel.onchange = () => { // a new kind: fill the usual name where it is still empty or the old default
+      const was = SOCIAL_TYPES[x.type] || {}, now = SOCIAL_TYPES[sel.value];
+      for (const [l] of LANGS4) {
+        const inp = el.querySelector(`[name="socl${k}.${l}"]`);
+        if (!inp.value || inp.value === (was.label || {})[l]) inp.value = now.label[l];
+      }
+      x.type = sel.value;
+    };
+  };
+  rows.forEach(addRow);
+  $('#socAdd').onclick = () => {
+    if ($$('.socrow', host).length >= SOCIAL_MAX) { alert(`At most ${SOCIAL_MAX} links.`); return; }
+    const x = { type: 'website', url: '', label: { ...SOCIAL_TYPES.website.label } };
+    rows.push(x); addRow(x, rows.length - 1);
+  };
 }
+
+const SOCIAL_MAX = 8;
+// now: shown by the app already installed (v9.21); the others show after the next app update.
+const SOCIAL_TYPES = {
+  youtube: { icon: '▶', en: 'YouTube', now: true, label: { kn: 'ಯೂಟ್ಯೂಬ್', mr: 'यूट्यूब', hi: 'यूट्यूब', en: 'YouTube' } },
+  instagram: { icon: '◎', en: 'Instagram', now: true, label: { kn: 'ಇನ್‌ಸ್ಟಾಗ್ರಾಮ್', mr: 'इन्स्टाग्राम', hi: 'इंस्टाग्राम', en: 'Instagram' } },
+  facebook: { icon: 'f', en: 'Facebook', now: true, label: { kn: 'ಫೇಸ್‌ಬುಕ್', mr: 'फेसबुक', hi: 'फेसबुक', en: 'Facebook' } },
+  facebook_page: { icon: 'f', en: 'Facebook page', now: true, label: { kn: 'ಫೇಸ್‌ಬುಕ್ ಪುಟ', mr: 'फेसबुक पेज', hi: 'फेसबुक पेज', en: 'Facebook page' } },
+  whatsapp: { icon: '✆', en: 'WhatsApp', now: false, label: { kn: 'ವಾಟ್ಸ್‌ಆ್ಯಪ್', mr: 'व्हॉट्सॲप', hi: 'व्हाट्सऐप', en: 'WhatsApp' } },
+  telegram: { icon: '✈', en: 'Telegram', now: false, label: { kn: 'ಟೆಲಿಗ್ರಾಮ್', mr: 'टेलिग्राम', hi: 'टेलीग्राम', en: 'Telegram' } },
+  x: { icon: '𝕏', en: 'X (Twitter)', now: false, label: { kn: 'ಎಕ್ಸ್', mr: 'एक्स', hi: 'एक्स', en: 'X' } },
+  website: { icon: '🌐', en: 'Website / other link', now: false, label: { kn: 'ವೆಬ್‌ಸೈಟ್', mr: 'वेबसाइट', hi: 'वेबसाइट', en: 'Website' } },
+};
 
 // ---------------- Pages ----------------
 
