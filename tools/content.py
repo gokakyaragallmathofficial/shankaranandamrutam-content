@@ -282,11 +282,47 @@ def op_nudi():
         write_json(path('content.json'), content)
         return what
 
+    links = [l.strip() for l in env('LINKS').replace(',', '\n').split('\n') if l.strip()]
+    if links:
+        import youtube
+        for l in links:
+            youtube.parse(l)  # a wrong link stops everything before anything is saved
     desc, _ = save_with_retry(apply, lambda d: f'Nudimuttugalu: {d}', [folder()])
     publish()
+    if links:
+        desc += '; ' + add_nudi_links(result['id'] if result.get('id') else env('ID'), links)
     if result.get('kind') and notify_choice(result['kind'] == 'added'):
         notify_song('nudimuttu', result)
     finish_ok(f'ನುಡಿಮುತ್ತುಗಳು: {desc}', id=result.get('id', ''))
+
+
+def add_nudi_links(nid, links):
+    """YouTube links for this Nudimuttu, saved like the Nudimuttu video forms do (no second notification)."""
+    import nudimuttu
+    n = nudimuttu.check_number(nid)
+    entries = [nudimuttu.link_entry(l) for l in links]
+    added = []
+
+    def apply():
+        data = nudimuttu.load()
+        have = data['items'].setdefault(n, [])
+        added.clear()
+        for e in entries:
+            if any(x['id'] == e['id'] for x in have + added):
+                continue
+            added.append(e)
+        if len(have) + len(added) > nudimuttu.MAX_LINKS:
+            raise Fail(f'Nudimuttu {n} would have more than {nudimuttu.MAX_LINKS} videos. The text was saved; the links were not.')
+        if not added:
+            return 'no new videos'
+        have.extend(added)
+        nudimuttu.save(data)
+        return f'{len(added)} video(s)'
+
+    what, _ = save_with_retry(apply, lambda d: f'Nudimuttu {n}: {d}', [f'{root()}nudimuttu'])
+    if added and firebase(required=False):
+        nudimuttu.publish()
+    return what
 
 
 def fix_nudi(x):

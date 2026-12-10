@@ -26,7 +26,10 @@ def path():
 
 
 def count():
-    return len(read_json(LIST, {'items': []}).get('items', [])) or 103
+    """Highest Nudimuttu ID: the permanent IDs of content.json (v9.21), else the old list."""
+    items = read_json(f'{root()}content/content.json', {}).get('nudimuttugalu') or []
+    ids = [int(x['id']) for x in items if isinstance(x, dict) and str(x.get('id', '')).isdigit()]
+    return max(ids + [len(read_json(LIST, {'items': []}).get('items', [])) or 103])
 
 
 def env(name):

@@ -577,7 +577,7 @@ function bulkForm() {
     if (ev.submitter && ev.submitter.value === 'cancel') return;
     ev.preventDefault();
     const lines = f.lines.value.split('\n');
-    const max = S.nudi.list.length || 103;
+    const max = Math.max(103, ...S.nudi.list.map(x => +x.n || 0));
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (!line) continue;
@@ -629,7 +629,7 @@ async function watch() {
     if (S.ann && (await annSeq()) !== S.ann.seq) { await loadAnn(); drawAnn(); }
     if (S.nudi) {
       const v = await readJSON(`${root()}nudimuttu/videos.json`, { seq: 0 });
-      if ((v.seq || 0) !== S.nudi.seq) { await loadNudi(); drawNudi(); }
+      if ((v.seq || 0) !== S.nudi.seq) { await loadNudi(); drawNudi(); if (S.page === 'ntext') await contentShow('ntext', true); }
     }
   });
 }

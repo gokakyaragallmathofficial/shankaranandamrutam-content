@@ -240,12 +240,14 @@ function songVal(f) {
     notify: f.elements.notify?.checked, fixObj, fix: JSON.stringify(fixObj) };
 }
 
-// ---------------- Nudimuttu text ----------------
+// ---------------- Nudimuttu: text and YouTube videos in one place ----------------
 
 async function drawNtext(force) {
-  const content = await cload('content.json', force);
+  const [content] = await Promise.all([cload('content.json', force), loadNudi()]);
   const items = (content.nudimuttugalu || []).map((x, i) => (typeof x === 'string' ? { id: i + 1, text: x } : x));
   const shown = items.filter(x => !x.archived), gone = items.filter(x => x.archived);
+  // The video forms and Bulk paste check numbers against this list: the permanent IDs.
+  S.nudi.list = shown.map(x => ({ n: x.id, text: x.text }));
   const host = $('#ntext .ccontent');
   const q = (C.nq || '').trim().toLowerCase();
   const list = C.nArchived ? gone : shown;
@@ -253,41 +255,78 @@ async function drawNtext(force) {
   host.innerHTML = `<div class="row">
       <input type="search" id="ntSearch" placeholder="Search by number or text…" value="${esc(C.nq || '')}">
       <button id="ntArch">${C.nArchived ? `← Back (${shown.length})` : `Removed (${gone.length})`}</button>
+      <button id="ntBulk" title="Many video links at once">Bulk paste videos</button>
       <button class="primary" id="ntNew">＋ New Nudimuttu</button></div>
-    <p class="hint">YouTube links for each Nudimuttu stay in the “Nudimuttu videos” tab.</p>
-    <div class="list">${rows.map(({ x, n }) => `<div class="card nudi" data-id="${x.id}"><div class="num">${x.archived ? '–' : n}</div>
-      <div class="body"><div class="txt">${esc(x.text)}</div><div class="meta"><span>ID ${x.id}</span>${x.fix ? '<span class="badge">script fixes</span>' : ''}${x.archived ? `<span>removed ${esc(x.archived)}</span>` : ''}</div></div>
-      <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : '<button data-edit>Edit</button><button data-move>Move</button><button class="danger" data-archive>Remove</button>'}</div></div>`).join('')
-      || '<div class="empty">Nothing here.</div>'}</div>`;
+    <div class="list">${rows.map(({ x, n }) => ncard(x, n)).join('') || '<div class="empty">Nothing here.</div>'}</div>`;
   $('#ntSearch').oninput = e => { C.nq = e.target.value; drawNtext().then(() => { const i = $('#ntSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); };
   $('#ntArch').onclick = () => { C.nArchived = !C.nArchived; drawNtext(); };
+  $('#ntBulk').onclick = () => bulkForm();
   $('#ntNew').onclick = () => ntextForm(null, shown.length);
   $$('.card.nudi', host).forEach(card => {
     const x = items.find(i => String(i.id) === card.dataset.id);
-    const label = x.text.split('\n')[0].slice(0, 40);
+    const id = x.id, label = x.text.split('\n')[0].slice(0, 40);
+    const links = S.nudi.items[String(id)] || [];
     const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = () => guard(fn); };
     on('[data-edit]', () => ntextForm(x, shown.length));
+    on('[data-vids]', () => { S.open = S.open === id ? null : id; drawNtext(); });
     on('[data-move]', async () => {
       const to = prompt(`Move this Nudimuttu to which number (1–${shown.length})?`);
       if (!to) return;
       if (!/^\d+$/.test(to) || +to < 1 || +to > shown.length) { alert(`Give a number from 1 to ${shown.length}.`); return; }
-      if (await cfresh('content.json')) await csave('nudi-move', { id: String(x.id), position: to }, `Nudimuttu: move “${label}” to ${to}`);
+      if (await cfresh('content.json')) await csave('nudi-move', { id: String(id), position: to }, `Nudimuttu: move “${label}” to ${to}`);
     });
     on('[data-archive]', async () => {
-      if (!confirm(`Remove this Nudimuttu from the app?\n\n${x.text}\n\nIt is kept and can be restored.`)) return;
-      if (await cfresh('content.json')) await csave('nudi-archive', { id: String(x.id) }, `Nudimuttu: remove “${label}”`);
+      if (!confirm(`Remove this Nudimuttu from the app?\n\n${x.text}\n\nIt is kept (with its videos) and can be restored.`)) return;
+      if (await cfresh('content.json')) await csave('nudi-archive', { id: String(id) }, `Nudimuttu: remove “${label}”`);
     });
     on('[data-restore]', async () => {
-      if (await cfresh('content.json')) await csave('nudi-restore', { id: String(x.id) }, `Nudimuttu: restore “${label}”`);
+      if (await cfresh('content.json')) await csave('nudi-restore', { id: String(id) }, `Nudimuttu: restore “${label}”`);
+    });
+    // Videos (same checked forms as before)
+    const order = (from, to) => { const o = links.map((_, i) => i + 1); o.splice(to, 0, o.splice(from, 1)[0]); return o.join(','); };
+    $$('[data-up]', card).forEach(b => b.onclick = () => nudiRun('norder', { number: id, order: order(+b.dataset.up, +b.dataset.up - 1) }, `${id}`));
+    $$('[data-down]', card).forEach(b => b.onclick = () => nudiRun('norder', { number: id, order: order(+b.dataset.down, +b.dataset.down + 1) }, `${id}`));
+    $$('[data-del]', card).forEach(b => b.onclick = () => {
+      const l = links[+b.dataset.del];
+      if (confirm(`Remove the video “${l.title || l.id}”?`)) nudiRun('nremove', { number: id, which: l.id, all: 'false' }, `${id} – ${l.title || l.id}`);
+    });
+    $$('[data-replace]', card).forEach(b => b.onclick = () => {
+      const l = links[+b.dataset.replace];
+      const link = prompt(`New YouTube link in place of “${l.title || l.id}”:`);
+      if (!link) return;
+      if (!ytId(link)) { alert('That is not a YouTube video link.'); return; }
+      nudiRun('nedit', { number: id, which: l.id, link }, `${id}`);
     });
   });
 }
 
+function ncard(x, n) {
+  const links = S.nudi.items[String(x.id)] || [];
+  const open = S.open === x.id;
+  const vids = open ? `<div class="vids">${links.map((l, i) => `<div class="vid">
+      <img src="https://i.ytimg.com/vi/${esc(l.id)}/mqdefault.jpg" alt="">
+      <div class="t"><a href="https://youtu.be/${esc(l.id)}" target="_blank" rel="noopener">${esc(l.title || l.id)}</a>
+        <div class="hint">${i + 1} of ${links.length}${l.by ? ' · added by ' + esc(l.by) : ''}</div></div>
+      <div class="b"><button title="Move up" data-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button>
+        <button title="Move down" data-down="${i}" ${i === links.length - 1 ? 'disabled' : ''}>▼</button>
+        <button data-replace="${i}">Replace</button><button class="danger" data-del="${i}">Remove</button></div></div>`).join('')
+    || '<div class="hint">No videos yet. Add links with Edit.</div>'}</div>` : '';
+  return `<div class="card nudi" data-id="${x.id}"><div class="num">${x.archived ? '–' : n}</div>
+    <div class="body"><div class="txt">${esc(x.text)}</div>
+      <div class="meta">${links.length ? `<button class="badge" data-vids>▶ ${links.length} video${links.length > 1 ? 's' : ''} ${open ? '▴' : '▾'}</button>` : '<span>No videos</span>'}
+        <span>ID ${x.id}</span>${x.fix ? '<span class="badge">script fixes</span>' : ''}${x.archived ? `<span>removed ${esc(x.archived)}</span>` : ''}</div>${vids}</div>
+    <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : '<button data-edit>Edit</button><button data-move>Move</button><button class="danger" data-archive>Remove</button>'}</div></div>`;
+}
+
 function ntextForm(x, count) {
   const fx = (x && x.fix) || {};
-  const f = dialog(`<h2>${x ? 'Edit Nudimuttu' : 'New Nudimuttu'}${testTag()}</h2>
+  const have = x ? (S.nudi.items[String(x.id)] || []) : [];
+  const room = MAX_LINKS - have.length;
+  const f = dialog(`<h2>${x ? `Edit Nudimuttu (ID ${x.id})` : 'New Nudimuttu'}${testTag()}</h2>
     <label>Text (Kannada)<textarea name="text">${esc(x ? x.text : '')}</textarea><span class="count" data-for="text"></span></label>
     ${x ? '' : `<label>Number <span class="hint">(blank: at the end, ${count + 1})</span><input type="number" name="position" min="1" max="${count + 1}"></label>`}
+    <label>YouTube videos to add <span class="hint">(optional, one link per line${x ? `; it has ${have.length} now, room for ${room} more. Reorder or remove them with ▶ on the card` : `; at most ${MAX_LINKS}`})</span>
+      <textarea name="links" rows="3" placeholder="https://youtu.be/…" ${room <= 0 ? 'disabled' : ''}></textarea></label>
     <details ${x && x.fix ? 'open' : ''}><summary>Script corrections for Marathi / Hindi / English <span class="hint">(only where needed)</span></summary>
       ${['mr', 'hi', 'en'].map(l => `<label>${LANGS4.find(z => z[0] === l)[1]}<textarea name="fix.${l}" rows="3">${esc(fx[l] || '')}</textarea></label>`).join('')}
     </details>
@@ -297,16 +336,30 @@ function ntextForm(x, count) {
     const text = g('text');
     if (!text) return 'The text is needed.';
     if (text.length > NUDI_TEXT_MAX) return `Too long (at most ${NUDI_TEXT_MAX} letters).`;
+    const links = g('links').split('\n').map(s => s.trim()).filter(Boolean);
+    for (const l of links) if (!ytId(l)) return `“${l}” is not a YouTube video link.`;
+    const ids = links.map(ytId);
+    if (new Set(ids).size !== ids.length) return 'The same video is in the list twice.';
+    if (ids.some(i => have.some(h => h.id === i))) return 'One of these videos is already linked here.';
+    if (links.length > room) return `At most ${MAX_LINKS} videos per Nudimuttu (room for ${room} more).`;
     const fix = Object.fromEntries(['mr', 'hi', 'en'].map(l => [l, g(`fix.${l}`)]).filter(([, v]) => v));
     const notify = ff.elements.notify.checked;
-    if (x && text === x.text && JSON.stringify(fix) === JSON.stringify(x.fix || {})) return 'Nothing has changed.';
-    if (!liveOk(x ? 'Save this correction?' : (notify ? 'Add this Nudimuttu and notify every devotee?' : 'Add this Nudimuttu without a notification?'))) return '';
+    const textSame = x && text === x.text && JSON.stringify(fix) === JSON.stringify(x.fix || {});
+    if (textSame && !links.length) return 'Nothing has changed.';
+    const what = x ? (textSame ? `Add ${links.length} video(s)` : 'Save this correction' + (links.length ? ` and ${links.length} video(s)` : ''))
+      : 'Add this Nudimuttu' + (links.length ? ` with ${links.length} video(s)` : '');
+    if (!liveOk(`${what}${notify ? ' and notify every devotee' : ''}?`)) return '';
     guard(async () => {
       $('#dlg').close();
+      if (x && textSame) {
+        // Only videos: the Nudimuttu video form, as before.
+        if (await freshNudi()) await startForm('nbulk', { lines: links.map(l => `${x.id}, ${l}`).join('\n'), notify: notify ? 'true' : 'false' }, `${x.id}: ${links.length} video(s)`);
+        return;
+      }
       if (!(await cfresh('content.json'))) return;
-      const payload = { text, fix: JSON.stringify(fix) };
+      const payload = { text, fix: JSON.stringify(fix), links: links.join('\n') };
       if (x) payload.id = String(x.id); else payload.position = g('position');
-      await csave(x ? 'nudi-edit' : 'nudi-add', payload, `Nudimuttu: ${x ? 'edit' : 'add'} “${text.split('\n')[0].slice(0, 40)}”`, notify);
+      await csave(x ? 'nudi-edit' : 'nudi-add', payload, `Nudimuttu: ${x ? 'edit' : 'add'} “${text.split('\n')[0].slice(0, 40)}”${links.length ? ` + ${links.length} video(s)` : ''}`, notify);
     });
     return '';
   });
