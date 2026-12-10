@@ -1,0 +1,608 @@
+/* Content tabs of the admin dashboard: books, Nudimuttu text, Utsava, Seva · Bank · UPI, Contact, Pages.
+   Like the rest of the dashboard it only READS this repository and STARTS the checked form
+   "Content: Save" (.github/workflows/content.yml → tools/content.py), which checks, saves,
+   publishes to the app and (when asked) sends the notification.
+   Loaded before app.js; everything here runs only after app.js has loaded. */
+'use strict';
+
+const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'pages'];
+const LANGS4 = [['kn', 'ಕನ್ನಡ'], ['mr', 'मराठी'], ['hi', 'हिन्दी'], ['en', 'English']];
+const BOOKS = [
+  ['KavyaLahari.json', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
+  ['KavyaSudha.json', 'ಕಾವ್ಯ ಸುಧಾ', 'Kavya Sudha'],
+  ['Kavyamruta.json', 'ಕಾವ್ಯಾಮೃತ', 'Kavyamruta'],
+  ['ParampareHadugalu.json', 'ಗುರು ಪರಂಪರೆ ಹಾಡುಗಳು', 'Guru Parampare Hadugalu'],
+  ['Stuti.json', 'ಸ್ವಾಮಿ ಸ್ತುತಿ', 'Swami Stuti'],
+];
+const PAGE_NAMES = {
+  parichaya: 'ಪರಿಚಯ · Introduction', itihasa: 'ಇತಿಹಾಸ · History', aashirvachana: 'ಆಶೀರ್ವಚನ · Blessings',
+  prastavane: 'ಪ್ರಸ್ತಾವನೆ · Preface', munnudi: 'ಮುನ್ನುಡಿ · Foreword', nivedane: 'ನಿವೇದನೆ · Submission',
+  prakashakara_matu: 'ಪ್ರಕಾಶಕರ ಮಾತು · Publisher', lekhakara_parichaya: 'ಲೇಖಕರ ಪರಿಚಯ · Author', nanna_bagge: 'ನನ್ನ ಬಗ್ಗೆ · About me',
+};
+const SONG_TITLE_MAX = 200, LYRICS_MAX = 20000, NUDI_TEXT_MAX = 2000, PAYLOAD_MAX = 60000;
+const MEDIA_UPLOAD = `https://github.com/${'gokakyaragallmathofficial'}/${'shankaranandamrutam-content'}/upload/main/`;
+
+const C = { cache: {}, raw: {}, book: BOOKS[0][0], q: '', showArchived: false, page: 'parichaya', lang: 'kn' };
+
+// ---------------- reading ----------------
+
+const cpath = f => `${root()}content/${f}`;
+
+async function cload(file, force) {
+  if (!force && C.cache[file]) return C.cache[file];
+  const text = await readText(cpath(file));
+  if (text === null) throw new Error(`content/${file} is not there yet${S.target === 'test' ? ' (test)' : ''}.`);
+  C.raw[file] = text;
+  C.cache[file] = JSON.parse(text);
+  return C.cache[file];
+}
+
+/** Someone else saved the same file since we loaded it? Then reload and say so. */
+async function cfresh(file) {
+  const text = await readText(cpath(file));
+  if (text === C.raw[file]) return true;
+  C.raw[file] = text; C.cache[file] = JSON.parse(text);
+  await contentShow(S.page, true);
+  toast('Someone else changed this just now. It was reloaded: please check and try again.', true);
+  return false;
+}
+
+/** Start "Content: Save". notify: true / false / undefined (form default). */
+async function csave(action, payload, label, notify) {
+  const p = JSON.stringify(payload);
+  if (p.length > PAYLOAD_MAX) { alert(`This is too long to send in one go (${p.length} letters, at most ${PAYLOAD_MAX}).`); return false; }
+  const inputs = { action, payload: p };
+  if (notify !== undefined) inputs.notify = notify ? 'true' : 'false';
+  await startForm('content', inputs, label);
+  return true;
+}
+
+const liveOk = msg => S.target !== 'live' || confirm(msg);
+
+async function contentShow(page, force) {
+  const host = $(`#${page} .ccontent`);
+  if (!host) return;
+  if (!force && host.dataset.loaded === S.target) return;
+  host.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    await ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, pages: drawPages })[page](force);
+    host.dataset.loaded = S.target;
+  } catch (e) {
+    if (e instanceof KeyProblem) throw e;
+    host.innerHTML = `<div class="empty">${esc(e.message || e)}</div>`;
+  }
+}
+
+// ---------------- small form helpers ----------------
+
+/** Four inputs (kn, mr, hi, en) for a {kn, mr, hi, en} value. */
+function four(name, label, val, area) {
+  val = val || {};
+  return `<fieldset class="four"><legend>${esc(label)}</legend>${LANGS4.map(([l, n]) => `<label><span>${n}</span>${area
+    ? `<textarea name="${name}.${l}" rows="3">${esc(Array.isArray(val[l]) ? val[l].join('\n') : val[l] || '')}</textarea>`
+    : `<input type="text" name="${name}.${l}" value="${esc(val[l] || '')}">`}</label>`).join('')}</fieldset>`;
+}
+function readFour(f, name, lines) {
+  const o = {};
+  for (const [l] of LANGS4) {
+    const v = (f.elements[`${name}.${l}`]?.value || '').replace(/\r/g, '').trim();
+    o[l] = lines ? v.split('\n').map(x => x.trim()).filter(Boolean) : v;
+  }
+  return o;
+}
+const missing4 = o => LANGS4.filter(([l]) => !(Array.isArray(o[l]) ? o[l].length : o[l])).map(([, n]) => n);
+
+function dialog(html, onSave) {
+  const f = $('#dlgForm');
+  f.innerHTML = html + `<div class="err"></div>
+    <div class="buttons"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="saveBtn" value="default">Save</button></div>`;
+  f.oninput = null;
+  f.onsubmit = ev => {
+    if (ev.submitter && ev.submitter.value === 'cancel') return;
+    ev.preventDefault();
+    const problem = (() => { try { return onSave(f); } catch (e) { return e.message; } })();
+    if (typeof problem === 'string' && problem) $('.err', f).textContent = problem;
+  };
+  $('#dlg').showModal();
+  return f;
+}
+const testTag = () => (S.target === 'test' ? ' (test)' : '');
+
+// ---------------- Books ----------------
+
+async function drawBooks(force) {
+  const songs = await cload(C.book, force);
+  const host = $('#books .ccontent');
+  const shown = songs.filter(s => !s.archived), gone = songs.filter(s => s.archived);
+  const q = C.q.trim().toLowerCase();
+  const rows = (C.showArchived ? gone : shown).filter(s => !q || String(s.id) === q
+    || (s.songTitle || '').toLowerCase().includes(q) || (s.songTitleEng || '').toLowerCase().includes(q)
+    || (s.songNo || '').trim().replace(/\.$/, '') === q);
+  host.innerHTML = `<div class="tabs">
+      ${BOOKS.map(([f, kn, en]) => `<button data-book="${f}" class="${f === C.book ? 'on' : ''}" title="${esc(en)}">${esc(kn)}</button>`).join('')}
+    </div>
+    <div class="row">
+      <input type="search" id="bookSearch" placeholder="Search by number, ID or title…" value="${esc(C.q)}">
+      <button id="bookArch">${C.showArchived ? `← Back to the book (${shown.length})` : `Removed (${gone.length})`}</button>
+      <button class="primary" id="songNew">＋ New song</button>
+    </div>
+    <div class="list">${rows.map(s => `<div class="card song" data-id="${esc(s.id)}">
+        <div class="num">${esc((s.songNo || '').trim().replace(/\.$/, '') || '–')}</div>
+        <div class="body"><h4>${esc(s.songTitle)}</h4>
+          <div class="meta"><span>${esc(s.songTitleEng || '')}</span><span>ID ${esc(s.id)}</span>
+            ${s.fix ? '<span class="badge">script fixes</span>' : ''}
+            ${s.edited ? `<span>edited ${esc(s.edited)}${s.editedBy ? ' by ' + esc(s.editedBy) : ''}</span>` : ''}
+            ${s.archived ? `<span>removed ${esc(s.archived)}</span>` : ''}</div></div>
+        <div class="actions">${s.archived ? '<button data-restore>Restore</button>'
+          : '<button data-edit>Edit</button><button data-move>Move</button><button class="danger" data-archive>Remove</button>'}</div>
+      </div>`).join('') || `<div class="empty">${C.showArchived ? 'Nothing removed from this book.' : 'No songs match.'}</div>`}</div>`;
+  $$('[data-book]', host).forEach(b => b.onclick = () => guard(async () => { C.book = b.dataset.book; C.q = ''; C.showArchived = false; await drawBooks(); }));
+  $('#bookSearch').oninput = e => { C.q = e.target.value; drawBooks().then(() => { const i = $('#bookSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); };
+  $('#bookArch').onclick = () => { C.showArchived = !C.showArchived; drawBooks(); };
+  $('#songNew').onclick = () => songForm(null, shown.length);
+  $$('.card.song', host).forEach(card => {
+    const s = songs.find(x => String(x.id) === card.dataset.id);
+    const book = BOOKS.find(b => b[0] === C.book)[1];
+    const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = () => guard(fn); };
+    on('[data-edit]', () => songForm(s, shown.length));
+    on('[data-move]', async () => {
+      const to = prompt(`Move “${s.songTitle}” to which number (1–${shown.length})?`, (s.songNo || '').trim().replace(/\.$/, ''));
+      if (!to) return;
+      if (!/^\d+$/.test(to) || +to < 1 || +to > shown.length) { alert(`Give a number from 1 to ${shown.length}.`); return; }
+      if (!(await cfresh(C.book))) return;
+      await csave('song-move', { file: C.book, id: String(s.id), position: to }, `${book}: move ${s.songTitle} to ${to}`);
+    });
+    on('[data-archive]', async () => {
+      if (!confirm(`Remove “${s.songTitle}” from ${book}?\nIt is kept (Removed list) and can be restored.`)) return;
+      if (!(await cfresh(C.book))) return;
+      await csave('song-archive', { file: C.book, id: String(s.id) }, `${book}: remove ${s.songTitle}`);
+    });
+    on('[data-restore]', async () => {
+      const to = prompt(`Restore “${s.songTitle}” at which number? (blank: at the end, ${shown.length + 1})`, '');
+      if (to === null) return;
+      if (to && !(/^\d+$/.test(to) && +to >= 1 && +to <= shown.length + 1)) { alert(`Give a number from 1 to ${shown.length + 1}.`); return; }
+      if (!(await cfresh(C.book))) return;
+      await csave('song-restore', { file: C.book, id: String(s.id), position: to }, `${book}: restore ${s.songTitle}`);
+    });
+  });
+}
+
+function songForm(s, count) {
+  const book = BOOKS.find(b => b[0] === C.book);
+  const fx = (s && s.fix) || {};
+  const f = dialog(`<h2>${s ? `Edit: ${esc(s.songTitle)}` : `New song in ${esc(book[1])}`}${testTag()}</h2>
+    <div class="grid"><div>
+      <label>Title (Kannada)<input type="text" name="title" value="${esc(s ? s.songTitle : '')}"><span class="count" data-for="title"></span></label>
+      <label>Title in English letters <span class="hint">(search and the English app)</span><input type="text" name="title_eng" value="${esc(s ? s.songTitleEng : '')}"></label>
+      <label>Song text <span class="hint">Lines as they should show. A blank line starts a new verse.</span>
+        <textarea name="lyrics" class="tall">${esc(s ? s.songLyrics : '')}</textarea><span class="count" data-for="lyrics"></span></label>
+      ${s ? '' : `<label>Number in the book <span class="hint">(blank: at the end, ${count + 1})</span><input type="number" name="position" min="1" max="${count + 1}"></label>`}
+      <details ${s && s.fix ? 'open' : ''}><summary>Script corrections for Marathi / Hindi / English <span class="hint">(only where the automatic script change is wrong)</span></summary>
+        ${['mr', 'hi', 'en'].map(l => `<fieldset class="four"><legend>${LANGS4.find(x => x[0] === l)[1]}</legend>
+          <label><span>Title</span><input type="text" name="fix.${l}.t" value="${esc(fx[l]?.songTitle || '')}"></label>
+          <label><span>Text</span><textarea name="fix.${l}.l" rows="4">${esc(fx[l]?.songLyrics || '')}</textarea></label></fieldset>`).join('')}
+      </details>
+      <label class="check"><input type="checkbox" name="notify" ${s ? '' : 'checked'}> Send a notification
+        <span class="hint">(${s ? 'off for corrections; tick for a big change' : 'a tap opens this song'})</span></label>
+    </div>
+    <div><div class="phone"><div class="notif" id="pvNotif"></div><div class="bar" id="pvBar"></div><div class="pv" id="pv"></div></div></div></div>`,
+  ff => {
+    const v = songVal(ff);
+    if (!v.title) return 'A title is needed.';
+    if (v.title.length > SONG_TITLE_MAX) return `The title is too long (at most ${SONG_TITLE_MAX} letters).`;
+    if (!v.lyrics) return 'The song text is needed.';
+    if (v.lyrics.length > LYRICS_MAX) return `The song text is too long (at most ${LYRICS_MAX} letters).`;
+    if (v.position && !(+v.position >= 1 && +v.position <= count + 1)) return `Number must be from 1 to ${count + 1}.`;
+    const payload = { file: C.book, title: v.title, title_eng: v.title_eng, lyrics: v.lyrics, fix: v.fix };
+    if (s) {
+      payload.id = String(s.id);
+      const same = v.title === s.songTitle && v.lyrics === (s.songLyrics || '').replace(/\r/g, '').trim()
+        && v.title_eng === (s.songTitleEng || '') && JSON.stringify(v.fixObj) === JSON.stringify(normFix(s.fix));
+      if (same) return 'Nothing has changed.';
+    } else payload.position = v.position;
+    const ask = s ? (v.notify ? 'Save the correction and notify every devotee?' : 'Save the correction (no notification)?')
+      : (v.notify ? 'Add this song and notify every devotee?' : 'Add this song without a notification?');
+    if (!liveOk(ask)) return '';
+    $('#saveBtn').disabled = true;
+    guard(async () => {
+      if (!(await cfresh(C.book))) { $('#dlg').close(); return; }
+      $('#dlg').close();
+      await csave(s ? 'song-edit' : 'song-add', payload, `${book[1]}: ${s ? 'edit' : 'add'} ${v.title}`, v.notify);
+    });
+    return '';
+  });
+  const preview = () => {
+    const v = songVal(f);
+    $$('.count', f).forEach(c => {
+      const n = (v[c.dataset.for] || '').length, max = c.dataset.for === 'title' ? SONG_TITLE_MAX : LYRICS_MAX;
+      c.textContent = `${n} / ${max}`; c.classList.toggle('over', n > max);
+    });
+    $('#pvNotif').hidden = !v.notify;
+    $('#pvNotif').innerHTML = `<b>${s ? `✎ ${esc(book[1])}: ತಿದ್ದಲಾಗಿದೆ` : `🆕 ${esc(book[1])}: ಹೊಸ ಹಾಡು`}</b>${esc(v.title || 'Title')}`;
+    $('#pvBar').textContent = book[1];
+    $('#pv').innerHTML = `<h3>${esc(v.title || 'Title')}</h3><p class="lyrics">${esc(v.lyrics || 'Song text')}</p>`;
+  };
+  f.oninput = preview; preview();
+}
+
+const normFix = fix => {
+  const o = {};
+  for (const l of ['mr', 'hi', 'en']) {
+    const t = (fix?.[l]?.songTitle || '').trim(), x = (fix?.[l]?.songLyrics || '').trim();
+    if (t || x) o[l] = { songTitle: t, songLyrics: x };
+  }
+  return o;
+};
+function songVal(f) {
+  const g = n => (f.elements[n]?.value || '').replace(/\r/g, '').trim();
+  const fixObj = normFix(Object.fromEntries(['mr', 'hi', 'en'].map(l => [l, { songTitle: g(`fix.${l}.t`), songLyrics: g(`fix.${l}.l`) }])));
+  return { title: g('title'), title_eng: g('title_eng'), lyrics: g('lyrics'), position: g('position'),
+    notify: f.elements.notify?.checked, fixObj, fix: JSON.stringify(fixObj) };
+}
+
+// ---------------- Nudimuttu text ----------------
+
+async function drawNtext(force) {
+  const content = await cload('content.json', force);
+  const items = (content.nudimuttugalu || []).map((x, i) => (typeof x === 'string' ? { id: i + 1, text: x } : x));
+  const shown = items.filter(x => !x.archived), gone = items.filter(x => x.archived);
+  const host = $('#ntext .ccontent');
+  const q = (C.nq || '').trim().toLowerCase();
+  const list = C.nArchived ? gone : shown;
+  const rows = list.map(x => ({ x, n: shown.indexOf(x) + 1 })).filter(({ x, n }) => !q || String(n) === q || String(x.id) === q || x.text.toLowerCase().includes(q));
+  host.innerHTML = `<div class="row">
+      <input type="search" id="ntSearch" placeholder="Search by number or text…" value="${esc(C.nq || '')}">
+      <button id="ntArch">${C.nArchived ? `← Back (${shown.length})` : `Removed (${gone.length})`}</button>
+      <button class="primary" id="ntNew">＋ New Nudimuttu</button></div>
+    <p class="hint">YouTube links for each Nudimuttu stay in the “Nudimuttu videos” tab.</p>
+    <div class="list">${rows.map(({ x, n }) => `<div class="card nudi" data-id="${x.id}"><div class="num">${x.archived ? '–' : n}</div>
+      <div class="body"><div class="txt">${esc(x.text)}</div><div class="meta"><span>ID ${x.id}</span>${x.fix ? '<span class="badge">script fixes</span>' : ''}${x.archived ? `<span>removed ${esc(x.archived)}</span>` : ''}</div></div>
+      <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : '<button data-edit>Edit</button><button data-move>Move</button><button class="danger" data-archive>Remove</button>'}</div></div>`).join('')
+      || '<div class="empty">Nothing here.</div>'}</div>`;
+  $('#ntSearch').oninput = e => { C.nq = e.target.value; drawNtext().then(() => { const i = $('#ntSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); };
+  $('#ntArch').onclick = () => { C.nArchived = !C.nArchived; drawNtext(); };
+  $('#ntNew').onclick = () => ntextForm(null, shown.length);
+  $$('.card.nudi', host).forEach(card => {
+    const x = items.find(i => String(i.id) === card.dataset.id);
+    const label = x.text.split('\n')[0].slice(0, 40);
+    const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = () => guard(fn); };
+    on('[data-edit]', () => ntextForm(x, shown.length));
+    on('[data-move]', async () => {
+      const to = prompt(`Move this Nudimuttu to which number (1–${shown.length})?`);
+      if (!to) return;
+      if (!/^\d+$/.test(to) || +to < 1 || +to > shown.length) { alert(`Give a number from 1 to ${shown.length}.`); return; }
+      if (await cfresh('content.json')) await csave('nudi-move', { id: String(x.id), position: to }, `Nudimuttu: move “${label}” to ${to}`);
+    });
+    on('[data-archive]', async () => {
+      if (!confirm(`Remove this Nudimuttu from the app?\n\n${x.text}\n\nIt is kept and can be restored.`)) return;
+      if (await cfresh('content.json')) await csave('nudi-archive', { id: String(x.id) }, `Nudimuttu: remove “${label}”`);
+    });
+    on('[data-restore]', async () => {
+      if (await cfresh('content.json')) await csave('nudi-restore', { id: String(x.id) }, `Nudimuttu: restore “${label}”`);
+    });
+  });
+}
+
+function ntextForm(x, count) {
+  const fx = (x && x.fix) || {};
+  const f = dialog(`<h2>${x ? 'Edit Nudimuttu' : 'New Nudimuttu'}${testTag()}</h2>
+    <label>Text (Kannada)<textarea name="text">${esc(x ? x.text : '')}</textarea><span class="count" data-for="text"></span></label>
+    ${x ? '' : `<label>Number <span class="hint">(blank: at the end, ${count + 1})</span><input type="number" name="position" min="1" max="${count + 1}"></label>`}
+    <details ${x && x.fix ? 'open' : ''}><summary>Script corrections for Marathi / Hindi / English <span class="hint">(only where needed)</span></summary>
+      ${['mr', 'hi', 'en'].map(l => `<label>${LANGS4.find(z => z[0] === l)[1]}<textarea name="fix.${l}" rows="3">${esc(fx[l] || '')}</textarea></label>`).join('')}
+    </details>
+    <label class="check"><input type="checkbox" name="notify" ${x ? '' : 'checked'}> Send a notification <span class="hint">(a tap opens Nudimuttugalu at this one)</span></label>`,
+  ff => {
+    const g = n => (ff.elements[n]?.value || '').replace(/\r/g, '').trim();
+    const text = g('text');
+    if (!text) return 'The text is needed.';
+    if (text.length > NUDI_TEXT_MAX) return `Too long (at most ${NUDI_TEXT_MAX} letters).`;
+    const fix = Object.fromEntries(['mr', 'hi', 'en'].map(l => [l, g(`fix.${l}`)]).filter(([, v]) => v));
+    const notify = ff.elements.notify.checked;
+    if (x && text === x.text && JSON.stringify(fix) === JSON.stringify(x.fix || {})) return 'Nothing has changed.';
+    if (!liveOk(x ? 'Save this correction?' : (notify ? 'Add this Nudimuttu and notify every devotee?' : 'Add this Nudimuttu without a notification?'))) return '';
+    guard(async () => {
+      $('#dlg').close();
+      if (!(await cfresh('content.json'))) return;
+      const payload = { text, fix: JSON.stringify(fix) };
+      if (x) payload.id = String(x.id); else payload.position = g('position');
+      await csave(x ? 'nudi-edit' : 'nudi-add', payload, `Nudimuttu: ${x ? 'edit' : 'add'} “${text.split('\n')[0].slice(0, 40)}”`, notify);
+    });
+    return '';
+  });
+  f.oninput = () => { const c = $('.count', f); const n = f.elements.text.value.length; c.textContent = `${n} / ${NUDI_TEXT_MAX}`; c.classList.toggle('over', n > NUDI_TEXT_MAX); };
+  f.oninput();
+}
+
+// ---------------- whole small files (Utsava, Seva, Contact) ----------------
+
+async function saveFile(file, data, label, ask) {
+  if (!liveOk(ask)) return;
+  if (!(await cfresh(file))) { $('#dlg').close(); return; }
+  $('#dlg').close();
+  await csave('file-set', { file, data: JSON.stringify(data) }, label);
+}
+
+async function mediaList() {
+  return (await listDir(`${root()}content/media`)).map(f => f.name).filter(n => PHOTO_EXT.test(n));
+}
+
+// Utsava
+
+async function drawUtsava(force) {
+  const u = await cload('utsava.json', force);
+  const host = $('#utsava .ccontent');
+  host.innerHTML = `<div class="row"><span class="soft" style="flex:1">The festivals shown on the Utsava page, in this order.
+      Photo albums are added through the Photos form, as before.</span>
+      <button class="primary" id="fesNew">＋ New festival</button></div>
+    <div class="list">${u.festivals.map((x, i) => `<div class="card fes" data-i="${i}">
+      <div class="body"><h4>${esc(x.name?.kn || x.id)}</h4><div class="meta">
+        <span>${esc(x.name?.en || '')}</span><span>${esc(x.when?.kn || '')}</span>
+        <span>${x.dates ? '📅 ' + esc(x.dates.join(', ')) : x.yearly ? 'every year' : ''}</span>
+        <span>${esc(x.place?.kn || '')}</span></div></div>
+      <div class="actions"><button data-edit>Edit</button>
+        <button data-up ${i === 0 ? 'disabled' : ''}>▲</button><button data-down ${i === u.festivals.length - 1 ? 'disabled' : ''}>▼</button>
+        <button class="danger" data-del>Remove</button></div></div>`).join('')}</div>`;
+  $('#fesNew').onclick = () => guard(() => fesForm(u, -1));
+  $$('.card.fes', host).forEach(card => {
+    const i = +card.dataset.i, x = u.festivals[i];
+    const copy = () => JSON.parse(JSON.stringify(u));
+    $('[data-edit]', card).onclick = () => guard(() => fesForm(u, i));
+    const swap = j => guard(async () => { const d = copy(); [d.festivals[i], d.festivals[j]] = [d.festivals[j], d.festivals[i]]; await saveFile('utsava.json', d, `Utsava: move ${x.name?.en || x.id}`, 'Change the festival order in the app?'); });
+    $('[data-up]', card).onclick = () => swap(i - 1);
+    $('[data-down]', card).onclick = () => swap(i + 1);
+    $('[data-del]', card).onclick = () => guard(async () => {
+      if (u.festivals.length === 1) { alert('At least one festival must stay.'); return; }
+      if (!confirm(`Remove “${x.name?.kn || x.id}” from the Utsava page?\n(The old version stays in GitHub history.)`)) return;
+      const d = copy(); d.festivals.splice(i, 1);
+      await saveFile('utsava.json', d, `Utsava: remove ${x.name?.en || x.id}`);
+    });
+  });
+}
+
+async function fesForm(u, i) {
+  const x = i >= 0 ? u.festivals[i] : { id: '', days: 1, dates: [], name: {}, when: {}, programme: [{ title: {}, items: {} }], venue: {}, place: {}, map: '' };
+  const media = await mediaList();
+  const prog = x.programme && x.programme.length ? x.programme : [{ title: {}, items: {} }];
+  dialog(`<h2>${i >= 0 ? 'Edit festival' : 'New festival'}${testTag()}</h2>
+    <div class="two">
+      <label>Short ID <span class="hint">(English letters, never changes; e.g. guru-purnima)</span><input type="text" name="id" value="${esc(x.id)}" ${i >= 0 ? 'readonly' : ''}></label>
+      <label>Days<input type="number" name="days" min="1" max="30" value="${esc(x.days || 1)}"></label>
+    </div>
+    <label>Dates <span class="hint">(YYYY-MM-DD, separated by commas; first day of each year's festival)</span><input type="text" name="dates" value="${esc((x.dates || []).join(', '))}"></label>
+    ${x.yearly ? `<p class="hint">This festival also repeats every year on its own (${esc(JSON.stringify(x.yearly))}); that is kept.</p>` : ''}
+    ${four('name', 'Name', x.name)}
+    ${four('when', 'When (tithi, length)', x.when)}
+    ${prog.map((p, k) => `${prog.length > 1 || (p.title && p.title.kn) ? four(`pt${k}`, `Programme part ${k + 1}: heading`, p.title) : ''}
+      ${four(`pi${k}`, `Programme${prog.length > 1 ? ' part ' + (k + 1) : ''}: one line per item`, p.items, true)}`).join('')}
+    ${four('venue', 'Venue (full address)', x.venue)}
+    ${four('place', 'Place (short)', x.place)}
+    <label>Map link<input type="text" name="map" value="${esc(x.map || '')}" placeholder="https://maps.app.goo.gl/…"></label>
+    <label>Cover picture (optional) <span class="hint">To add one, <a href="${MEDIA_UPLOAD}${root()}content/media" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form. Never cropped.</span>
+      <select name="cover"><option value="">None</option>${media.map(m => `<option ${x.cover === 'media/' + m ? 'selected' : ''} value="media/${esc(m)}">${esc(m)}</option>`).join('')}</select></label>`,
+  f => {
+    const g = n => (f.elements[n]?.value || '').trim();
+    const d = JSON.parse(JSON.stringify(x));
+    d.id = g('id');
+    if (!/^[a-z0-9-]{2,40}$/.test(d.id)) return 'The ID must be small English letters, digits and “-”.';
+    if (i < 0 && u.festivals.some(y => y.id === d.id)) return 'That ID is already used.';
+    d.days = parseInt(g('days'), 10) || 1;
+    const dates = g('dates').split(/[,\s]+/).filter(Boolean);
+    if (dates.some(t => !/^\d{4}-\d{2}-\d{2}$/.test(t) || isNaN(Date.parse(t)))) return 'Each date must look like 2027-02-18.';
+    if (dates.length || !x.yearly) d.dates = dates; else delete d.dates;
+    for (const k of ['name', 'when', 'venue', 'place']) d[k] = readFour(f, k);
+    const miss = missing4(d.name);
+    if (miss.length) return `The name is missing in: ${miss.join(', ')}.`;
+    d.programme = prog.map((p, k) => ({ title: f.elements[`pt${k}.kn`] ? readFour(f, `pt${k}`) : (p.title || { kn: '', mr: '', hi: '', en: '' }), items: readFour(f, `pi${k}`, true) }));
+    d.map = g('map');
+    if (d.map && !d.map.startsWith('https://')) return 'The map link must start with https://';
+    if (g('cover')) d.cover = g('cover'); else delete d.cover;
+    const all = JSON.parse(JSON.stringify(u));
+    if (i >= 0) all.festivals[i] = d; else all.festivals.push(d);
+    if (JSON.stringify(all) === JSON.stringify(u)) return 'Nothing has changed.';
+    guard(() => saveFile('utsava.json', all, `Utsava: ${i >= 0 ? 'edit' : 'add'} ${d.name.en || d.id}`, 'Save this festival to the app?'));
+    return '';
+  });
+}
+
+// Seva · Bank · UPI
+
+async function drawSeva(force) {
+  const s = await cload('seva.json', force);
+  const host = $('#seva .ccontent');
+  const shown = s.sevas.filter(x => !x.archived);
+  host.innerHTML = `<div class="card"><div class="body"><h4>🏦 Bank and UPI</h4>
+      <div class="meta"><span>UPI <b>${esc(s.upi.id)}</b></span><span>A/c <b>${esc(s.bank.accNo)}</b></span><span>IFSC <b>${esc(s.bank.ifsc)}</b></span>
+      ${s.changed ? `<span>last changed ${esc(s.changed)}</span>` : ''}</div>
+      <p class="hint">Changing these shows devotees a “details updated” note for 30 days, and their saved QR is replaced.</p></div>
+      <div class="actions"><button id="bankEdit">Edit bank / UPI</button></div></div>
+    <div class="row" style="margin-top:12px"><b style="flex:1">Sevas (${shown.length})</b><button id="donEdit">Donation amounts</button><button class="primary" id="sevaNew">＋ New seva</button></div>
+    <div class="list">${s.sevas.map((x, i) => `<div class="card seva" data-i="${i}">
+      <div class="num">${esc(x.icon || '🙏')}</div>
+      <div class="body"><h4>${esc(x.name?.kn)}</h4><div class="meta"><span>${esc(x.name?.en)}</span><span><b>₹${esc(x.amount)}</b></span>${x.archived ? '<span>removed</span>' : ''}</div></div>
+      <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : `<button data-edit>Edit</button>
+        <button data-up ${i === 0 ? 'disabled' : ''}>▲</button><button data-down ${i === s.sevas.length - 1 ? 'disabled' : ''}>▼</button>
+        <button class="danger" data-del>Remove</button>`}</div></div>`).join('')}</div>`;
+  const copy = () => JSON.parse(JSON.stringify(s));
+  $('#bankEdit').onclick = () => bankForm(s);
+  $('#donEdit').onclick = () => guard(async () => {
+    const v = prompt('Quick amounts on the Donate screen (₹, separated by commas):', s.donate.amounts.join(', '));
+    if (!v) return;
+    const amounts = v.split(/[,\s]+/).filter(Boolean).map(Number);
+    if (!amounts.length || amounts.some(a => !Number.isInteger(a) || a <= 0)) { alert('Whole rupee amounts only.'); return; }
+    const d = copy(); d.donate.amounts = amounts; if (!amounts.includes(d.donate.default)) d.donate.default = amounts[Math.min(2, amounts.length - 1)];
+    await saveFile('seva.json', d, 'Seva: donation amounts', 'Change the donation amounts in the app?');
+  });
+  $('#sevaNew').onclick = () => sevaForm(s, -1);
+  $$('.card.seva', host).forEach(card => {
+    const i = +card.dataset.i, x = s.sevas[i];
+    const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = () => guard(fn); };
+    on('[data-edit]', () => sevaForm(s, i));
+    const swap = j => async () => { const d = copy(); [d.sevas[i], d.sevas[j]] = [d.sevas[j], d.sevas[i]]; await saveFile('seva.json', d, `Seva: move ${x.name?.en}`, 'Change the seva order in the app?'); };
+    on('[data-up]', swap(i - 1)); on('[data-down]', swap(i + 1));
+    on('[data-del]', async () => { if (!confirm(`Remove “${x.name?.kn}” from the app? It can be restored.`)) return; const d = copy(); d.sevas[i].archived = new Date().toISOString().slice(0, 10); await saveFile('seva.json', d, `Seva: remove ${x.name?.en}`); });
+    on('[data-restore]', async () => { const d = copy(); delete d.sevas[i].archived; await saveFile('seva.json', d, `Seva: restore ${x.name?.en}`, 'Show this seva in the app again?'); });
+  });
+}
+
+function sevaForm(s, i) {
+  const x = i >= 0 ? s.sevas[i] : { id: '', icon: '🙏', name: {}, note: '', amount: '' };
+  dialog(`<h2>${i >= 0 ? 'Edit seva' : 'New seva'}${testTag()}</h2>
+    <div class="two"><label>Icon (one emoji)<input type="text" name="icon" value="${esc(x.icon || '')}"></label>
+      <label>Amount (₹)<input type="number" name="amount" min="1" value="${esc(x.amount)}"></label></div>
+    ${four('name', 'Name', x.name)}
+    <label>Payment note <span class="hint">(shown in the devotee's UPI app; English letters)</span><input type="text" name="note" maxlength="50" value="${esc(x.note || '')}"></label>`,
+  f => {
+    const g = n => (f.elements[n]?.value || '').trim();
+    const d = JSON.parse(JSON.stringify(s));
+    const y = { ...x, icon: g('icon'), amount: parseInt(g('amount'), 10), name: readFour(f, 'name'), note: g('note') };
+    const miss = missing4(y.name);
+    if (miss.length) return `The name is needed in all 4 languages (missing: ${miss.join(', ')}).`;
+    if (!(y.amount > 0)) return 'Give the amount in whole rupees.';
+    if (!y.note) y.note = y.name.en;
+    if (i < 0) {
+      let id = y.name.en.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'seva';
+      while (d.sevas.some(z => z.id === id)) id += '_2';
+      y.id = id; d.sevas.push(y);
+    } else d.sevas[i] = y;
+    if (JSON.stringify(d) === JSON.stringify(s)) return 'Nothing has changed.';
+    guard(() => saveFile('seva.json', d, `Seva: ${i >= 0 ? 'edit' : 'add'} ${y.name.en}`, 'Save this seva to the app?'));
+    return '';
+  });
+}
+
+function bankForm(s) {
+  const b = s.bank, u = s.upi;
+  dialog(`<h2>Bank and UPI${testTag()}</h2>
+    <p class="warn">⚠ Devotees send money to these details. Check every digit against the bank's papers before saving.</p>
+    <div class="two"><label>UPI ID<input type="text" name="upi" value="${esc(u.id)}"></label>
+      <label>UPI payee name (as the bank has it)<input type="text" name="payee" value="${esc(u.payee || '')}"></label></div>
+    <label>QR link <span class="hint">(the text inside the bank's QR, starts with upi://pay?)</span><input type="text" name="qr" value="${esc(u.qrUri)}"></label>
+    <div class="two"><label>Account number<input type="text" name="acc" value="${esc(b.accNo)}" autocomplete="off"></label>
+      <label>Account number again<input type="text" name="acc2" value="${esc(b.accNo)}" autocomplete="off"></label></div>
+    <div class="two"><label>IFSC<input type="text" name="ifsc" value="${esc(b.ifsc)}"></label>
+      <label>Account name (exact)<input type="text" name="accName" value="${esc(b.accName)}"></label></div>
+    <div class="two"><label>80G registration<input type="text" name="reg80g" value="${esc(b.reg80g || '')}"></label>
+      <label>CSR number<input type="text" name="csr" value="${esc(b.csr || '')}"></label></div>
+    <div class="two"><label>NGO Darpan<input type="text" name="darpan" value="${esc(b.darpan || '')}"></label>
+      <label>Trust registration<input type="text" name="trust" value="${esc(b.trust || '')}"></label></div>`,
+  f => {
+    const g = n => (f.elements[n]?.value || '').trim();
+    const acc = g('acc').replace(/\s/g, '');
+    if (acc !== g('acc2').replace(/\s/g, '')) return 'The two account numbers are not the same.';
+    if (!/^\d{6,20}$/.test(acc)) return 'The account number must be 6 to 20 digits.';
+    const ifsc = g('ifsc').toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return 'The IFSC code is not valid (like UBIN0537497).';
+    if (!/^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$/.test(g('upi'))) return 'The UPI ID is not valid (like name@bank).';
+    if (!g('qr').startsWith('upi://pay?')) return 'The QR link must start with upi://pay?';
+    if (!g('qr').includes(`pa=${g('upi')}`)) return 'The QR link does not contain this UPI ID (pa=…). Check both.';
+    const d = JSON.parse(JSON.stringify(s));
+    Object.assign(d.upi, { id: g('upi'), payee: g('payee'), qrUri: g('qr') });
+    Object.assign(d.bank, { accNo: acc, ifsc, accName: g('accName'), reg80g: g('reg80g'), csr: g('csr'), darpan: g('darpan'), trust: g('trust') });
+    if (JSON.stringify(d) === JSON.stringify(s)) return 'Nothing has changed.';
+    const moneyChanged = d.upi.id !== u.id || d.upi.qrUri !== u.qrUri || acc !== String(b.accNo) || ifsc !== b.ifsc || d.bank.accName !== b.accName;
+    guard(() => saveFile('seva.json', d, 'Seva: bank / UPI details',
+      moneyChanged ? `Change where devotees send money?\n\nUPI: ${d.upi.id}\nA/c: ${acc}\nIFSC: ${ifsc}\n\nDevotees will see a “details updated” note.` : 'Save these details?'));
+    return '';
+  });
+}
+
+// Contact
+
+async function drawContact(force) {
+  const c = await cload('contact.json', force);
+  const host = $('#contact .ccontent');
+  host.innerHTML = `<div class="card"><div class="body"><h4>${esc(c.name?.kn)}</h4><div class="meta">
+      <span>📞 ${esc(c.phone)}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span>
+      <span>${c.social.length} social links</span></div></div><div class="actions"><button class="primary" id="ctEdit">Edit</button></div></div>`;
+  $('#ctEdit').onclick = () => contactForm(c);
+}
+
+function contactForm(c) {
+  dialog(`<h2>Contact${testTag()}</h2>
+    <div class="two"><label>Phone<input type="text" name="phone" value="${esc(c.phone)}"></label>
+      <label>Email<input type="text" name="email" value="${esc(c.email)}"></label></div>
+    <div class="two"><label>Map link<input type="text" name="maps" value="${esc(c.maps)}"></label>
+      <label>WhatsApp channel link<input type="text" name="whatsapp" value="${esc(c.whatsapp)}"></label></div>
+    ${four('name', 'Math name', c.name)}
+    ${four('place', 'Address / place', c.place)}
+    ${four('placeShort', 'Place (short)', c.placeShort)}
+    ${c.social.map((x, k) => `<div class="two"><label>${esc(x.label?.en || x.type)} link<input type="text" name="soc${k}" value="${esc(x.url)}"></label>
+      <label class="check"><input type="checkbox" name="socdel${k}"> Remove this link</label></div>`).join('')}`,
+  f => {
+    const g = n => (f.elements[n]?.value || '').trim();
+    const d = JSON.parse(JSON.stringify(c));
+    Object.assign(d, { phone: g('phone'), email: g('email'), maps: g('maps'), whatsapp: g('whatsapp'),
+      name: readFour(f, 'name'), place: readFour(f, 'place'), placeShort: readFour(f, 'placeShort') });
+    if (!/^\+?[\d\s-]{8,16}$/.test(d.phone)) return 'The phone number is not valid.';
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.email)) return 'The email is not valid.';
+    for (const k of ['name', 'place']) { const m = missing4(d[k]); if (m.length) return `${k === 'name' ? 'Math name' : 'Address'} missing in: ${m.join(', ')}.`; }
+    d.social = c.social.map((x, k) => ({ ...x, url: g(`soc${k}`) })).filter((x, k) => !f.elements[`socdel${k}`].checked);
+    if (d.social.some(x => !x.url.startsWith('https://'))) return 'Every link must start with https://';
+    if ([d.maps, d.whatsapp].some(u => u && !u.startsWith('https://'))) return 'Every link must start with https://';
+    if (JSON.stringify(d) === JSON.stringify(c)) return 'Nothing has changed.';
+    guard(() => saveFile('contact.json', d, 'Contact details', 'Save the contact details to the app?'));
+    return '';
+  });
+}
+
+// ---------------- Pages ----------------
+
+async function drawPages(force) {
+  const file = C.lang === 'kn' ? 'content.json' : `i18n/${C.lang}/content.json`;
+  const content = await cload(file, force);
+  const page = content.pages?.[C.page];
+  const host = $('#pages .ccontent');
+  const tabs = page && page.tabs;
+  host.innerHTML = `<div class="row">
+      <select id="pgSel">${Object.entries(PAGE_NAMES).map(([k, n]) => `<option value="${k}" ${k === C.page ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+      <div class="tabs" style="margin:0">${LANGS4.map(([l, n]) => `<button data-lang="${l}" class="${l === C.lang ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+    ${!page ? `<div class="empty">This page has no ${esc(LANGS4.find(x => x[0] === C.lang)[1])} version yet: the app shows Kannada. Save one here to add it.</div>` : ''}
+    ${tabs ? '<div class="empty">This page has tabs (one per Swamiji). Changing it here comes in the next update.</div>' : ''}
+    ${!tabs ? `<form id="pgForm" class="pageedit">
+      <label>Title<input type="text" name="title" value="${esc(page?.title || '')}"></label>
+      <div id="blocks"></div>
+      <div class="row"><button type="button" data-addb="text">＋ Paragraph</button><button type="button" data-addb="heading">＋ Heading</button>
+        <button type="button" data-addb="image">＋ Picture</button><span style="flex:1"></span>
+        <button class="primary" type="submit">Save page</button></div>
+      <p class="hint">Pictures: <a href="${MEDIA_UPLOAD}${root()}content/media" target="_blank" rel="noopener">upload on GitHub</a> first (they show full width, never cropped). The app's built-in banner and signature are kept as they are.</p>
+    </form>` : ''}`;
+  $('#pgSel').onchange = e => guard(async () => { C.page = e.target.value; await drawPages(); });
+  $$('[data-lang]', host).forEach(b => b.onclick = () => guard(async () => { C.lang = b.dataset.lang; await drawPages(); }));
+  if (tabs) return;
+  const media = await mediaList();
+  let blocks = JSON.parse(JSON.stringify(page?.blocks || [{ type: 'text', text: '' }]));
+  const draw = () => {
+    $('#blocks').innerHTML = blocks.map((b, i) => `<div class="blk" data-i="${i}">
+      <div class="bh"><b>${{ text: 'Paragraph', heading: 'Heading', image: 'Picture', banner: 'Banner (built in)', signature: 'Signature (built in)' }[b.type] || b.type}</b>
+        <span style="flex:1"></span><button type="button" data-bu ${i === 0 ? 'disabled' : ''}>▲</button>
+        <button type="button" data-bd ${i === blocks.length - 1 ? 'disabled' : ''}>▼</button><button type="button" class="danger" data-bx>✕</button></div>
+      ${b.type === 'text' || b.type === 'heading' ? `<textarea data-t rows="${b.type === 'heading' ? 1 : 6}">${esc(b.text || '')}</textarea>` : ''}
+      ${b.type === 'image' ? `<select data-img><option value="">Choose…</option>${(String(b.image || '').startsWith('media/') || !b.image ? '' : `<option selected value="${esc(b.image)}">${esc(b.image)} (built in)</option>`)}${media.map(m => `<option ${b.image === 'media/' + m ? 'selected' : ''} value="media/${esc(m)}">${esc(m)}</option>`).join('')}</select>` : ''}
+    </div>`).join('');
+    $$('.blk').forEach(el => {
+      const i = +el.dataset.i;
+      const t = $('[data-t]', el); if (t) t.oninput = () => { blocks[i].text = t.value; };
+      const s = $('[data-img]', el); if (s) s.onchange = () => { blocks[i].image = s.value; };
+      $('[data-bu]', el).onclick = () => { [blocks[i - 1], blocks[i]] = [blocks[i], blocks[i - 1]]; draw(); };
+      $('[data-bd]', el).onclick = () => { [blocks[i + 1], blocks[i]] = [blocks[i], blocks[i + 1]]; draw(); };
+      $('[data-bx]', el).onclick = () => { if (confirm('Delete this part of the page?')) { blocks.splice(i, 1); draw(); } };
+    });
+  };
+  draw();
+  $$('[data-addb]', host).forEach(b => b.onclick = () => { blocks.push(b.dataset.addb === 'image' ? { type: 'image', image: '' } : { type: b.dataset.addb, text: '' }); draw(); });
+  $('#pgForm').onsubmit = ev => {
+    ev.preventDefault();
+    guard(async () => {
+      const title = $('#pgForm').title.value.trim();
+      const out = blocks.filter(b => (b.type !== 'text' && b.type !== 'heading') || (b.text || '').trim())
+        .filter(b => b.type !== 'image' || b.image);
+      if (!title) { alert('The page needs a title.'); return; }
+      if (!out.some(b => b.type === 'text' || b.type === 'heading')) { alert('The page needs some text.'); return; }
+      if (page && JSON.stringify({ title, blocks: out }) === JSON.stringify({ title: page.title, blocks: page.blocks })) { alert('Nothing has changed.'); return; }
+      if (!liveOk(`Save “${PAGE_NAMES[C.page]}” (${LANGS4.find(x => x[0] === C.lang)[1]}) to the app?`)) return;
+      if (!(await cfresh(file))) return;
+      await csave('page-set', { page: C.page, lang: C.lang, data: JSON.stringify({ title, blocks: out }) }, `Page ${C.page} (${C.lang})`);
+    });
+  };
+}

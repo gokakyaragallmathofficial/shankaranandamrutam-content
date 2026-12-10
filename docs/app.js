@@ -161,7 +161,7 @@ async function guard(fn) {
 }
 
 function toast(text, bad) {
-  const host = S.page === 'ann' ? $('#runs') : $('#runs2');
+  const host = $(`#${S.page} .runs`) || $('#runs');
   const el = document.createElement('div');
   el.className = 'run ' + (bad ? 'bad' : 'ok');
   el.innerHTML = `<div class="st">${bad ? '✗' : 'ℹ'} ${esc(text)}</div>`;
@@ -176,6 +176,7 @@ const WF = {
   nadd: ['nudimuttu-add.yml', 'Add link'], nedit: ['nudimuttu-edit.yml', 'Replace link'],
   norder: ['nudimuttu-reorder.yml', 'Reorder'], nremove: ['nudimuttu-remove.yml', 'Remove link'],
   nbulk: ['nudimuttu-bulk.yml', 'Bulk paste'],
+  content: ['content.yml', 'Save'],
 };
 
 async function startForm(kind, inputs, label) {
@@ -266,7 +267,7 @@ function drawRuns() {
       ${r.why ? `<div class="why">${esc(r.why)}</div>` : ''}
       ${r.url ? `<div class="hint"><a href="${esc(r.url)}" target="_blank" rel="noopener">Open the run</a></div>` : ''}</div>`;
   }).join('') : '<p class="soft">Changes you start appear here.</p>';
-  $('#runs').innerHTML = html; $('#runs2').innerHTML = html;
+  $$('.runs').forEach(el => { el.innerHTML = html; });
 }
 
 // ---------------- announcements: data ----------------
@@ -598,16 +599,18 @@ async function reload(quiet) {
   await guard(async () => {
     if (S.page === 'ann' || S.ann) { await loadAnn(); drawAnn(); }
     if (S.page === 'nudi' || S.nudi) { await loadNudi(); drawNudi(); }
+    if (CONTENT_PAGES.includes(S.page)) await contentShow(S.page, true);
   });
 }
 
 function show(page) {
   S.page = page;
   $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.page === page));
-  $('#ann').hidden = page !== 'ann'; $('#nudi').hidden = page !== 'nudi';
+  $$('main.page[id]').forEach(m => { if (m.id !== 'signin') m.hidden = m.id !== page; });
   guard(async () => {
     if (page === 'ann' && !S.ann) { $('#annList').innerHTML = '<div class="empty">Loading…</div>'; await loadAnn(); drawAnn(); }
     if (page === 'nudi' && !S.nudi) { $('#nudiList').innerHTML = '<div class="empty">Loading…</div>'; await loadNudi(); drawNudi(); }
+    if (CONTENT_PAGES.includes(page)) await contentShow(page);
   });
 }
 
@@ -615,7 +618,7 @@ function setTarget(t) {
   S.target = t; localStorage.setItem('dash.target', t);
   document.body.classList.toggle('test', t === 'test');
   $('#target').value = t;
-  S.ann = null; S.nudi = null;
+  S.ann = null; S.nudi = null; C.cache = {};
   show(S.page);
 }
 

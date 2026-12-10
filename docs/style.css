@@ -92,3 +92,25 @@ dialog .buttons { display: flex; gap: 8px; justify-content: flex-end; }
 .phone .pv .until { color: var(--soft); font-size: 12px; }
 .phone .notif { margin: 10px; background: #fff; border-radius: 12px; padding: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.2); font-size: 13px; }
 .phone .notif b { display: block; }
+/* content tabs */
+nav { flex-wrap: wrap; }
+.song .num, .seva .num { width: 40px; height: 40px; border-radius: 50%; background: var(--saffron-light); color: var(--saffron); display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+fieldset.four { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+fieldset.four legend { font-size: 14px; font-weight: 600; padding: 0 4px; }
+fieldset.four label span { font-size: 12px; color: var(--soft); }
+@media (max-width: 760px) { fieldset.four { grid-template-columns: 1fr; } }
+dialog .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+dialog textarea.tall { min-height: 320px; }
+dialog details { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+dialog details summary { cursor: pointer; font-size: 14px; }
+dialog details[open] { display: flex; flex-direction: column; gap: 8px; }
+.warn { background: #FFF3E0; border: 1px solid #FFCC80; border-radius: 8px; padding: 8px 10px; margin: 0; }
+.phone .pv p.lyrics { white-space: pre-wrap; text-align: center; }
+.pageedit { display: flex; flex-direction: column; gap: 10px; }
+.pageedit label { display: flex; flex-direction: column; gap: 4px; }
+.pageedit input, .pageedit textarea, .pageedit select, .row select { padding: 8px; border: 1px solid var(--line); border-radius: 8px; width: 100%; font: inherit; }
+.row select { width: auto; }
+.blk { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.blk .bh { display: flex; gap: 4px; align-items: center; font-size: 13px; }
+.blk .bh button { padding: 2px 8px; }
+.card.song .actions, .card.fes .actions, .card.seva .actions, #ntext .card .actions { flex-direction: row; align-items: center; flex-wrap: wrap; }

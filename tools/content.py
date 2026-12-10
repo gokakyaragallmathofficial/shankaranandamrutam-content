@@ -342,6 +342,8 @@ def op_page():
 
     def apply():
         content = load(name)
+        if 'tabs' in content.get('pages', {}).get(key, {}):
+            raise Fail('This page has tabs; it can not be changed with this form yet.')
         content.setdefault('pages', {})[key] = {**content['pages'].get(key, {}), 'title': title, 'blocks': clean}
         write_json(path(name), content)
         return f'page {key} ({lang})'
