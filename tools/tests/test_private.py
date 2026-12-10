@@ -17,6 +17,8 @@ class Told(unittest.TestCase):
         private.update_doc = lambda path, f: self.updated.append((path, f))
         private.finish_ok = lambda h, **p: self.done.append(h)
         os.environ['ID'] = 'AbC123xyz'
+        self.on = True
+        private.feature_on = lambda key, ch: self.on
 
     def test_prayer_reply_goes_to_that_token_in_its_language(self):
         self.doc = {'token': 'tok1', 'lang': 'mr', 'status': 'replied', 'reply': 'आशीर्वाद'}
@@ -46,6 +48,13 @@ class Told(unittest.TestCase):
         self.doc = {'token': 't', 'lang': 'hi', 'status': 'approved', 'date': '2027-01-13'}
         private.told('annadana')
         self.assertIn('13-01-2027', self.sent[-1][2])
+
+    def test_feature_off_sends_nothing(self):
+        self.on = False
+        self.doc = {'token': 't', 'lang': 'en', 'status': 'pooja'}
+        private.told('prayer')
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.updated, [])
 
     def test_bad_id(self):
         os.environ['ID'] = '../feed/main'

@@ -165,6 +165,13 @@ def send_topic(channel, texts, data, tag):
 
 # ---------- the three "told" forms ----------
 
+def feature_on(key, ch):
+    """The ⚙ Features switch for this phone's copy of the app (live or test). Off = send nothing, because a
+    closed app can not hide a notification by itself."""
+    f = read_json(('test/content/' if ch == 'test' else 'content/') + 'features.json', {})
+    return f.get(key) is True
+
+
 def doc_id():
     i = os.environ.get('ID', '').strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]{6,40}', i):
@@ -177,6 +184,13 @@ def told(kind):
     path = f'{COLLECTION[kind]}/{i}'
     d = get_doc(path)
     lang, status = lang_of(d), str(d.get('status', ''))
+    ch = 'test' if d.get('ch') == 'test' else 'live'
+    key = {'prayer': 'prayers', 'annadana': 'annadana'}.get(kind) or ('annadana' if d.get('seva') == 'annadana' else 'sevaReceipts')
+    if not feature_on(key, ch):
+        say(f'The "{key}" feature is Off in the app, so the phone was not notified. The answer is saved in Firebase '
+            'and shows in the app when the feature is switched on.')
+        finish_ok('Saved; not sent (feature Off)', id=i, told=False)
+        return
     if kind == 'prayer':
         if status not in ('pooja', 'replied'):
             raise Fail('This prayer has no answer yet.')
@@ -216,7 +230,7 @@ def annadana_daily():
     tomorrow = (today + datetime.timedelta(days=1)).isoformat()
     sent = 0
     for doc_path, d in query('annadana', {'status': 'approved', 'date': tomorrow}):
-        if d.get('reminded'):
+        if d.get('reminded') or not feature_on('annadana', 'test' if d.get('ch') == 'test' else 'live'):
             continue
         lang = lang_of(d)
         if send_token(d.get('token'), tr('anna.tomorrow', lang), tr('anna.tomorrowBody', lang),
@@ -226,6 +240,8 @@ def annadana_daily():
     say(f'Day-before reminders sent: {sent}.')
     # "Notify everyone" on the day, only where the admin ticked it and the sponsor allowed their name.
     for ch, folder in (('live', 'content/'), ('test', 'test/content/')):
+        if not feature_on('annadana', ch):
+            continue
         a = read_json(folder + 'annadana.json', {})
         for b in a.get('booked') or []:
             if b.get('date') != today.isoformat() or not (b.get('show') and b.get('notify')):
