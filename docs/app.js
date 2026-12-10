@@ -177,6 +177,7 @@ const WF = {
   norder: ['nudimuttu-reorder.yml', 'Reorder'], nremove: ['nudimuttu-remove.yml', 'Remove link'],
   nbulk: ['nudimuttu-bulk.yml', 'Bulk paste'],
   content: ['content.yml', 'Save'],
+  prayer: ['prayer-reply.yml', 'Prayer'], seva: ['seva-told.yml', 'Seva payment'], anna: ['annadana-told.yml', 'Annadana'],
 };
 
 async function startForm(kind, inputs, label) {
@@ -622,6 +623,7 @@ async function reload(quiet) {
     if (S.page === 'ann' || S.ann) { await loadAnn(); drawAnn(); }
     if (S.page === 'nudi' || S.nudi) { await loadNudi(); drawNudi(); }
     if (CONTENT_PAGES.includes(S.page)) await contentShow(S.page, true);
+    if (window.PRIVATE_PAGES?.includes(S.page)) await window.privShow(S.page, true);
   });
 }
 
@@ -633,6 +635,7 @@ function show(page) {
     if (page === 'ann' && !S.ann) { $('#annList').innerHTML = '<div class="empty">Loading…</div>'; await loadAnn(); drawAnn(); }
     if (page === 'nudi' && !S.nudi) { $('#nudiList').innerHTML = '<div class="empty">Loading…</div>'; await loadNudi(); drawNudi(); }
     if (CONTENT_PAGES.includes(page)) await contentShow(page);
+    if (window.PRIVATE_PAGES?.includes(page)) await window.privShow(page);   // v9.24 (private.js; it also draws itself once loaded)
   });
 }
 

@@ -1,0 +1,52 @@
+# v9.24. Started by the admin dashboard with ONLY the Firestore document id: no private text ever
+# comes into this public repository or its logs. Reads the document with the Firebase key, notifies
+# that one phone (its own token, never a topic) and marks the document told. See tools/private.py.
+name: "Seva payment: Tell the devotee"
+run-name: "Seva payment: Tell the devotee${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: 'Firestore document id (filled by the dashboard)'
+        required: false
+        default: ''
+      target:
+        description: 'Where: live or test (the document says which phone it is)'
+        type: choice
+        options: [live, test]
+        default: live
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: Tell the devotee
+        id: act
+        env:
+          ID: ${{ inputs.id }}
+          TARGET: ${{ inputs.target || 'live' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/private.py seva
+      # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
+      - if: always() && steps.act.outputs.result_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.act.outputs.result_name }}
+          path: result/result.json
+          retention-days: 3

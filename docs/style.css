@@ -143,3 +143,22 @@ button.small{padding:3px 8px;font-size:12px;margin-left:6px}
 .themes{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 label.theme{display:flex;align-items:center;gap:6px;border:1px solid #ddd;border-radius:8px;padding:6px 10px;font-weight:400}
 .ptev{border-bottom:1px dashed #e3d3b5;padding-bottom:6px;margin-bottom:6px}
+
+/* v9.24: feature switches, blessings, private inboxes */
+.feats{display:flex;flex-direction:column}
+label.feat{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.feat .ficon{font-size:24px;width:32px;text-align:center}
+.feat .ftext{flex:1;display:flex;flex-direction:column}
+.fstate{font-size:12px;border-radius:10px;padding:1px 8px;background:#FFF3E0;color:#B26A00}
+.fstate.on{background:#E8F5E9;color:var(--ok)}
+input.switch{appearance:none;width:44px;height:24px;border-radius:12px;background:#BDBDBD;position:relative;cursor:pointer;transition:background .15s;flex:none}
+input.switch::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+input.switch:checked{background:var(--ok)}
+input.switch:checked::after{left:23px}
+.blcard{margin:6px;padding:16px;border-radius:14px;text-align:center;background:linear-gradient(#FFF8E1,#FFECB3);border:1px solid #F1D9A6}
+.blcard.grey{background:linear-gradient(#ECEFF1,#CFD8DC);border-color:#B0BEC5}
+.blcard h3{color:#5D4037}
+.ptext{white-space:pre-wrap;line-height:1.45}
+.reply{margin-top:6px;padding:6px 10px;border-radius:8px;background:#FFF3E0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border-radius:16px;font-size:13px}

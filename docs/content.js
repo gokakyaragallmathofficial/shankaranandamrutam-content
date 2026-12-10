@@ -5,7 +5,7 @@
    Loaded before app.js; everything here runs only after app.js has loaded. */
 'use strict';
 
-const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'sankalpa', 'patrike', 'pages'];
+const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'sankalpa', 'patrike', 'pages', 'features', 'blessings'];
 const LANGS4 = [['kn', 'ಕನ್ನಡ'], ['mr', 'मराठी'], ['hi', 'हिन्दी'], ['en', 'English']];
 const BOOKS = [
   ['KavyaLahari.json', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
@@ -65,7 +65,9 @@ async function contentShow(page, force) {
   if (!force && host.dataset.loaded === S.target) return;
   host.innerHTML = '<div class="empty">Loading…</div>';
   try {
-    await ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages })[page](force);
+    const draw = ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages, features: drawFeatures, blessings: drawBlessings })[page];
+    if (!draw) { if (window.privShow) await window.privShow(page, true); return; }   // v9.24 private tabs (private.js)
+    await draw(force);
     host.dataset.loaded = S.target;
   } catch (e) {
     if (e instanceof KeyProblem) throw e;
@@ -984,4 +986,110 @@ async function drawPages(force) {
       await csave('page-set', { page: C.page, lang: C.lang, data: JSON.stringify({ title, blocks: out }) }, `Page ${C.page} (${C.lang})`);
     });
   };
+}
+
+// ---------------- ⚙ Features (v9.24): on/off switches for the new features ----------------
+
+const FEATURE_LIST = [
+  ['family', '🙏', 'Family blessings', 'Side menu “ನನ್ನ ಕುಟುಂಬ” and the morning blessing notifications'],
+  ['prayers', '🙏', 'Prarthane (prayers)', 'Side menu “ಪ್ರಾರ್ಥನೆ”: send form, My prayers, and your 🙏 Prayers inbox'],
+  ['sevaReceipts', '🧾', 'Seva payment receipts', '“ನಾನು ಪಾವತಿಸಿದ್ದೇನೆ” on seva pages, My sevas, receipts'],
+  ['sharePicture', '🟢', 'Share as picture', 'WhatsApp picture on Nudimuttu and festival pages (the ▶ video icon stays either way)'],
+  ['annadana', '🍚', 'Annadana days', 'Side menu “ಅನ್ನದಾನ ದಿನಗಳು”: calendar, booking form, today’s annadana in 🔔'],
+  ['search', '🔍', 'Search', '🔍 in the Home top bar: songs, Nudimuttu, festivals and announcements'],
+];
+
+async function drawFeatures(force) {
+  const f = await cload('features.json', force);
+  const host = $('#features .ccontent');
+  host.innerHTML = `<div class="card"><div class="body">
+      <h4>⚙ Features in the app${testTag()}</h4>
+      <p class="hint">Switch a feature on or off for every devotee. Off = it disappears from the app (menu, buttons,
+        notifications) with no empty gap. What devotees saved on their phone is kept, and comes back when you switch it on again.</p>
+      <div class="feats">${FEATURE_LIST.map(([k, icon, name, what]) => `<label class="feat">
+        <span class="ficon">${icon}</span><span class="ftext"><b>${esc(name)}</b><span class="hint">${esc(what)}</span></span>
+        <span class="fstate ${f[k] ? 'on' : ''}">${f[k] ? 'On' : 'Off'}</span>
+        <input type="checkbox" class="switch" data-f="${k}" ${f[k] ? 'checked' : ''}></label>`).join('')}</div>
+      <div class="row" style="margin-top:12px;align-items:center"><button class="primary" id="featSave" disabled>Save</button>
+        <span class="hint">Phones pick it up the next time the app opens (or within a few minutes).</span></div>
+    </div></div>`;
+  const read = () => { const d = JSON.parse(JSON.stringify(f)); $$('[data-f]', host).forEach(c => { d[c.dataset.f] = c.checked; }); return d; };
+  host.oninput = () => {
+    $$('[data-f]', host).forEach(c => { const st = c.parentElement.querySelector('.fstate'); st.textContent = c.checked ? 'On' : 'Off'; st.classList.toggle('on', c.checked); });
+    $('#featSave').disabled = JSON.stringify(read()) === JSON.stringify(f);
+  };
+  $('#featSave').onclick = () => guard(async () => {
+    const d = read();
+    const changes = FEATURE_LIST.filter(([k]) => !!d[k] !== !!f[k]).map(([k, , n]) => `${n}: ${d[k] ? 'On' : 'Off'}`);
+    await saveFile('features.json', d, `Features: ${changes.join(', ')}`, `Change in the app for every devotee?\n\n${changes.join('\n')}`);
+  });
+}
+
+// ---------------- 🙏 Blessings (v9.24): the family-blessing messages ----------------
+
+const BLESS_TYPES = [['birthday', '🎂 Birthday'], ['anniversary', '💍 Anniversary'], ['punya', '🪔 Punya smarane'], ['other', '✨ Other day']];
+
+function blessingsProblem(d) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time || '')) return 'Choose the default time.';
+  for (const [t, n] of BLESS_TYPES) {
+    for (const [k, label] of [['title', 'title'], ['line', 'blessing line']]) {
+      const m = missing4(d[t]?.[k] || {}); if (m.length) return `${n}: the ${label} is missing in: ${m.join(', ')}.`;
+      if (LANGS4.some(([l]) => (d[t][k][l] || '').length > 120)) return `${n}: the ${label} is too long (120 letters at most).`;
+    }
+    const nameless = LANGS4.filter(([l]) => !(d[t].title[l] || '').includes('{name}')).map(([, x]) => x);
+    if (nameless.length) return `${n}: every title needs {name} (missing in: ${nameless.join(', ')}).`;
+  }
+  return '';
+}
+
+async function drawBlessings(force) {
+  const b = await cload('blessings.json', force);
+  const host = $('#blessings .ccontent');
+  host.innerHTML = `<div class="row"><span class="soft" style="flex:1">The words on the family-blessing notification and page. Devotees' names and dates
+      stay on their phones; you never see them. {name} is filled in on the phone.</span>
+      <button class="primary" id="blEdit">Edit</button></div>
+    <div class="list">${BLESS_TYPES.map(([t, n]) => `<div class="card"><div class="body"><h4>${n}</h4>
+      <div class="meta"><span>${esc(b[t].title.kn)}</span><span>${esc(b[t].line.kn)}</span></div>
+      <div class="meta"><span>${esc(b[t].title.en)}</span><span>${esc(b[t].line.en)}</span></div></div></div>`).join('')}
+      <div class="meta"><span>⏰ Default time ${esc(b.time)}</span><span>Version ${b.version || 1}</span></div></div>`;
+  $('#blEdit').onclick = () => blessingsForm(b);
+}
+
+function blessingsForm(b) {
+  const f = dialog(`<h2>🙏 Blessings${testTag()}</h2>
+    <div class="grid"><div>
+    <label>Default time of the notification<input type="time" name="time" value="${esc(b.time || '07:00')}"></label>
+    ${BLESS_TYPES.map(([t, n]) => `<h3 style="margin:8px 0 0">${n}</h3>${four(`${t}.title`, 'Title (must contain {name})', b[t].title)}${four(`${t}.line`, 'Blessing line', b[t].line)}`).join('')}
+    <p class="hint">Punya smarane is a remembrance day: keep its words calm (no “ಶುಭಾಶಯ”). All 4 languages are needed for each.</p>
+    </div><div>
+      <label>Preview<select id="blPv">${BLESS_TYPES.map(([t, n]) => `<option value="${t}">${n}</option>`).join('')}</select></label>
+      <div class="phone"><div class="notif" id="blNotif"></div><div class="bar" id="blBar">ಸ್ಮರಣೆ</div><div class="pv"><div class="blcard" id="blCard"></div></div></div>
+    </div></div>`,
+  form => {
+    const d = read();
+    const bad = blessingsProblem(d);
+    if (bad) return bad;
+    if (JSON.stringify(d) === JSON.stringify(b)) return 'Nothing has changed.';
+    guard(() => saveFile('blessings.json', d, 'Blessing messages', 'Save these blessing messages to the app?'));
+    return '';
+  });
+  const read = () => {
+    const d = JSON.parse(JSON.stringify(b));
+    d.time = f.elements.time.value;
+    for (const [t] of BLESS_TYPES) d[t] = { title: readFour(f, `${t}.title`), line: readFour(f, `${t}.line`) };
+    return d;
+  };
+  const preview = () => {
+    const d = read(), t = $('#blPv').value, x = d[t], title = (x.title.kn || '').replace('{name}', 'ಅಮ್ಮ');
+    const icon = { birthday: '🎂', anniversary: '💍', punya: '🪔', other: '✨' }[t];
+    $('#blNotif').innerHTML = `<b>${icon} ${esc(title)}</b>${esc(x.line.kn || '')}`;
+    $('#blCard').className = 'blcard' + (t === 'punya' ? ' grey' : '');
+    $('#blCard').innerHTML = `<div style="font-size:30px">${icon}</div><h3>${esc(title)}</h3><p>${esc(x.line.kn || '')}</p><p class="hint">💬 ನುಡಿಮುತ್ತು of the day</p>`;
+    $('#blBar').textContent = t === 'punya' ? 'ಸ್ಮರಣೆ' : 'ಶುಭಾಶಯ';
+    const bad = blessingsProblem(d);
+    $('.err', f).textContent = bad;
+  };
+  f.oninput = preview;
+  $('#blPv').onchange = preview;
+  preview();
 }

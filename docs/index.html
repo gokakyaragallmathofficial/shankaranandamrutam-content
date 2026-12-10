@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>ಶ್ರೀಶಂಕರಾನಂದಾಮೃತಮ್ · Admin</title>
-<link rel="stylesheet" href="style.css?v=202612102000">
+<link rel="stylesheet" href="style.css?v=202612102200">
 </head>
 <body>
 <header class="top">
@@ -20,6 +20,11 @@
     <button data-page="sankalpa">📿 Parayana sankalpa</button>
     <button data-page="patrike">📰 Patrike</button>
     <button data-page="pages">📄 Pages</button>
+    <button data-page="blessings">🙏 Blessings</button>
+    <button data-page="prayers">🙏 Prayers</button>
+    <button data-page="sevapay">🧾 Seva payments</button>
+    <button data-page="annadana">🍚 Annadana</button>
+    <button data-page="features">⚙ Features</button>
   </nav>
   <div class="right" id="who" hidden>
     <label class="where" title="Test changes reach only the test copy of the app">
@@ -167,10 +172,62 @@
   </div>
 </main>
 
+<!-- v9.24: Features, Blessings (content.js); Prayers, Seva payments, Annadana (private.js, Firebase) -->
+<main id="features" class="page" hidden>
+  <div class="cols">
+    <section class="ccontent"></section>
+    <aside>
+      <h3>Progress</h3>
+      <div class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<main id="blessings" class="page" hidden>
+  <div class="cols">
+    <section class="ccontent"></section>
+    <aside>
+      <h3>Progress</h3>
+      <div class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<main id="prayers" class="page" hidden>
+  <div class="cols">
+    <section class="ccontent"></section>
+    <aside>
+      <h3>Progress</h3>
+      <div class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<main id="sevapay" class="page" hidden>
+  <div class="cols">
+    <section class="ccontent"></section>
+    <aside>
+      <h3>Progress</h3>
+      <div class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<main id="annadana" class="page" hidden>
+  <div class="cols">
+    <section class="ccontent"></section>
+    <aside>
+      <h3>Progress</h3>
+      <div class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
 <!-- Dialog -->
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 
-<script src="content.js?v=202612102000"></script>
-<script src="app.js?v=202612102000"></script>
+<script src="content.js?v=202612102200"></script>
+<script src="app.js?v=202612102200"></script>
+<script type="module" src="private.js?v=202612102200"></script>
 </body>
 </html>

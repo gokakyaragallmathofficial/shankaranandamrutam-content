@@ -45,8 +45,14 @@ BOOKS = {
 }
 LANGS = ('kn', 'mr', 'hi', 'en')
 FILES = list(BOOKS) + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
-                       'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json', 'patrike.json']
-SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.json')
+                       'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json', 'patrike.json',
+                       'features.json', 'blessings.json', 'annadana.json']
+SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.json',
+         'features.json', 'blessings.json', 'annadana.json')
+# v9.24: the dashboard's ⚙ Features switches. Off = the feature is hidden in the app (its data on the phone is kept).
+FEATURES = ('family', 'prayers', 'sevaReceipts', 'sharePicture', 'annadana', 'search')
+BLESSING_TYPES = ('birthday', 'anniversary', 'punya', 'other')
+DATE_RE = re.compile(r'^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$')
 THEMES = ('gold', 'blue', 'green', 'maroon', 'amber')
 PAGES = ('parichaya', 'itihasa', 'aashirvachana', 'prastavane', 'munnudi', 'nivedane', 'prakashakara_matu',
          'lekhakara_parichaya', 'nanna_bagge')
@@ -437,6 +443,12 @@ def check_file(name, data):
         check_sankalpa(data)
     elif name == 'patrike.json':
         check_patrike(data)
+    elif name == 'features.json':
+        check_features(data)
+    elif name == 'blessings.json':
+        check_blessings(data)
+    elif name == 'annadana.json':
+        check_annadana(data)
     elif name == 'utsava.json':
         if not isinstance(data.get('festivals'), list) or not data['festivals']:
             raise Fail('No festivals.')
@@ -529,6 +541,74 @@ def check_patrike(data):
             raise Fail(f'Patrike {pid}: the Nudimuttu number is not valid.')
         if not isinstance(x.get('published', False), bool):
             raise Fail(f'Patrike {pid}: "published" must be on or off.')
+
+
+def check_features(data):
+    """Only on/off switches, one per feature."""
+    for k, v in data.items():
+        if k == 'version':
+            continue
+        if k not in FEATURES:
+            raise Fail(f'Unknown feature "{k}".')
+        if not isinstance(v, bool):
+            raise Fail(f'Feature "{k}" must be on or off.')
+    missing = [k for k in FEATURES if k not in data]
+    if missing:
+        raise Fail(f'Switch missing for: {", ".join(missing)}.')
+
+
+def check_blessings(data):
+    """Family blessings: a title and a line for every day type, in all 4 languages; {name} in each title."""
+    if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(data.get('time', ''))):
+        raise Fail('The blessing time must look like 07:00.')
+    for t in BLESSING_TYPES:
+        x = data.get(t)
+        if not isinstance(x, dict):
+            raise Fail(f'The "{t}" message is missing.')
+        for k, label in (('title', 'title'), ('line', 'blessing line')):
+            texts = x.get(k) or {}
+            missing = [l for l in LANGS if not str(texts.get(l, '')).strip()]
+            if missing:
+                raise Fail(f'{t}: the {label} is needed in all 4 languages (missing: {", ".join(missing)}).')
+            if any(len(str(texts.get(l, ''))) > 120 for l in LANGS):
+                raise Fail(f'{t}: the {label} is too long (120 letters at most).')
+        nameless = [l for l in LANGS if '{name}' not in str(x['title'].get(l, ''))]
+        if nameless:
+            raise Fail(f'{t}: every title needs {{name}} (missing in: {", ".join(nameless)}).')
+
+
+def check_annadana(data):
+    """Public part of the annadana calendar: amount, blocked days and booked days (date + the name
+    only when the sponsor allowed it). Phone numbers and requests stay in Firestore, never here."""
+    if not isinstance(data.get('amount'), int) or data['amount'] <= 0:
+        raise Fail('The annadana amount is needed.')
+    for k in ('showFeed',):
+        if not isinstance(data.get(k, True), bool):
+            raise Fail(f'"{k}" must be on or off.')
+    seen = set()
+    for b in data.get('blocked') or []:
+        d = str(b.get('date', ''))
+        if not DATE_RE.match(d):
+            raise Fail(f'Blocked date "{d}" must look like 2027-01-15.')
+        if len(str(b.get('note', ''))) > 60:
+            raise Fail(f'{d}: the note is too long (60 letters at most).')
+        seen.add(d)
+    for b in data.get('booked') or []:
+        d = str(b.get('date', ''))
+        if not DATE_RE.match(d):
+            raise Fail(f'Booked date "{d}" must look like 2027-01-15.')
+        if d in seen:
+            raise Fail(f'{d} is both blocked and booked, or booked twice.')
+        seen.add(d)
+        if not isinstance(b.get('show', False), bool) or not isinstance(b.get('notify', False), bool):
+            raise Fail(f'{d}: "show" and "notify" must be on or off.')
+        for k in ('title', 'by'):
+            if len(str(b.get(k, ''))) > 100:
+                raise Fail(f'{d}: "{k}" is too long (100 letters at most).')
+        if not b.get('show') and (b.get('title') or b.get('by')):
+            raise Fail(f'{d}: the sponsor did not allow their name in the app; leave the name empty.')
+        if re.search(r'\d{6,}', str(b.get('title', '')) + str(b.get('by', ''))):
+            raise Fail(f'{d}: no phone numbers in the public calendar.')
 
 
 PATRIKE_HEAD = {'kn': '📰 ಮಠದ ಪತ್ರಿಕೆ', 'mr': '📰 मठाची पत्रिका', 'hi': '📰 मठ की पत्रिका', 'en': '📰 Math patrike'}

@@ -180,6 +180,47 @@ class ContentForms(unittest.TestCase):
         r = self.run_op('file-set', FILE='utsava.json', DATA=json.dumps(good))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_features_switches(self):
+        f = self.book('features.json')
+        self.assertFalse(any(v for k, v in f.items() if k != 'version'))   # all start Off
+        bad = dict(f, prayers='yes')
+        self.assertNotEqual(self.run_op('file-set', FILE='features.json', DATA=json.dumps(bad)).returncode, 0)
+        bad = dict(f, volunteers=True)
+        self.assertNotEqual(self.run_op('file-set', FILE='features.json', DATA=json.dumps(bad)).returncode, 0)
+        good = dict(f, family=True, sharePicture=True)
+        r = self.run_op('file-set', FILE='features.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d, m = self.published()
+        pub = json.load(open(os.path.join(d, 'test', m['rev'], 'features.json'), encoding='utf-8'))
+        self.assertTrue(pub['family'] and pub['sharePicture'] and not pub['prayers'])
+
+    def test_blessings_rules(self):
+        b = self.book('blessings.json')
+        bad = json.loads(json.dumps(b))
+        bad['punya']['title']['en'] = 'Remembering'                 # no {name}
+        r = self.run_op('file-set', FILE='blessings.json', DATA=json.dumps(bad))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('{name}', r.stdout + r.stderr)
+        bad = json.loads(json.dumps(b))
+        bad['other']['line']['mr'] = ''
+        self.assertNotEqual(self.run_op('file-set', FILE='blessings.json', DATA=json.dumps(bad)).returncode, 0)
+        good = json.loads(json.dumps(b))
+        good['time'] = '06:30'
+        self.assertEqual(self.run_op('file-set', FILE='blessings.json', DATA=json.dumps(good)).returncode, 0)
+
+    def test_annadana_public_calendar(self):
+        a = self.book('annadana.json')
+        bad = dict(a, booked=[{'date': '2027-01-13', 'show': False, 'notify': False, 'title': 'x', 'by': ''}])
+        self.assertNotEqual(self.run_op('file-set', FILE='annadana.json', DATA=json.dumps(bad)).returncode, 0)
+        bad = dict(a, booked=[{'date': '2027-01-13', 'show': True, 'notify': False, 'title': 'x', 'by': '9876543210'}])
+        self.assertNotEqual(self.run_op('file-set', FILE='annadana.json', DATA=json.dumps(bad)).returncode, 0)
+        bad = dict(a, blocked=[{'date': '2027-01-13'}], booked=[{'date': '2027-01-13', 'show': False, 'notify': False}])
+        self.assertNotEqual(self.run_op('file-set', FILE='annadana.json', DATA=json.dumps(bad)).returncode, 0)
+        good = dict(a, blocked=[{'date': '2027-01-15', 'note': 'Guru Purnima'}],
+                    booked=[{'date': '2027-01-13', 'show': True, 'notify': False, 'title': 'ದಿ. ಶ್ರೀ ಗಂಗಾಧರ', 'by': 'ಸುರೇಶ್'}])
+        r = self.run_op('file-set', FILE='annadana.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

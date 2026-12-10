@@ -1,0 +1,333 @@
+/* v9.24 private tabs of the admin dashboard: 🙏 Prayers, 🧾 Seva payments, 🍚 Annadana.
+   These requests are PRIVATE, so they live only in Firebase (Firestore), never in the public GitHub
+   repository. The admin signs in here with Google (Firebase Auth); the Firestore rules let only the
+   admin email(s) read and answer them. After an answer is saved, the dashboard starts the matching
+   GitHub form with ONLY the document id; that form tells the one phone that sent the request.
+   Loaded as a module after content.js and app.js, and uses their helpers (S, $, esc, guard, startForm…). */
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as fbSignOut }
+  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { collection, doc, getDocs, getFirestore, query, runTransaction, serverTimestamp, updateDoc, where }
+  from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+// The Firebase project of the app. These values are not secret (they are in every copy of the app).
+// If Google refuses this key for the website, paste the "Web app" config once (see the Prayers tab).
+const DEFAULT_CONFIG = {
+  apiKey: 'AIzaSyBKj7dIwIxnsbOlz9i8PH6kOCOfS5NDwFk',
+  authDomain: 'shankaranandamrutam-a5a9f.firebaseapp.com',
+  projectId: 'shankaranandamrutam-a5a9f',
+};
+const PRIVATE_PAGES = ['prayers', 'sevapay', 'annadana'];
+const P = { user: null, tab: { prayers: 'new', sevapay: 'pending', annadana: 'requests' }, data: {} };
+
+let app, auth, db;
+function fb() {
+  if (db) return;
+  let cfg = DEFAULT_CONFIG;
+  try { const own = JSON.parse(localStorage.getItem('dash.fb') || 'null'); if (own && own.apiKey) cfg = own; } catch { /* default */ }
+  app = initializeApp(cfg);
+  auth = getAuth(app);
+  db = getFirestore(app);
+  onAuthStateChanged(auth, u => { P.user = u; if (PRIVATE_PAGES.includes(S.page)) privShow(S.page, true); });
+}
+
+const ch = () => (S.target === 'test' ? 'test' : 'live');
+const when = t => {
+  const d = t?.toDate ? t.toDate() : t ? new Date(t) : null;
+  return d ? d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+};
+const LANG_NAME = { kn: 'ಕನ್ನಡ', mr: 'मराठी', hi: 'हिन्दी', en: 'English' };
+const host = page => $(`#${page} .ccontent`);
+
+function signinCard(page, problem) {
+  host(page).innerHTML = `<div class="card"><div class="body">
+    <h4>Sign in with Google</h4>
+    <p>Prayers, seva payments and annadana requests are private. They are kept in Firebase, not in GitHub.
+       Sign in with the Math's Google account. Only the email(s) named in the Firestore rules can read them.</p>
+    ${problem ? `<div class="banner bad">${esc(problem)}</div>` : ''}
+    <div class="row"><button class="primary" data-g>Sign in with Google</button></div>
+    <details><summary class="hint">Google refused the key, or sign-in does not open?</summary>
+      <p class="hint">Firebase console → Project settings → General → Your apps → Add app → Web (&lt;/&gt;) → copy the
+      <code>firebaseConfig</code> { … } and paste it here once (it is not secret; it is kept on this device).</p>
+      <textarea id="fbcfg" rows="5" style="width:100%" placeholder='{ apiKey: "…", authDomain: "…", projectId: "…", appId: "…" }'></textarea>
+      <div class="row"><button data-cfg>Use this config</button></div></details>
+  </div></div>`;
+  $('[data-g]', host(page)).onclick = () => guard(async () => {
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { signinCard(page, friendly(e)); }
+  });
+  $('[data-cfg]', host(page)).onclick = () => {
+    const t = $('#fbcfg').value.replace(/^[^{]*/, '').replace(/[^}]*$/, '');
+    try {
+      const o = Function(`"use strict";return (${t})`)();   // the admin's own pasted config object
+      if (!o.apiKey || !o.projectId) throw new Error();
+      localStorage.setItem('dash.fb', JSON.stringify(o)); location.reload();
+    } catch { alert('That does not look like the firebaseConfig { … } block.'); }
+  };
+}
+
+function friendly(e) {
+  const c = e?.code || '';
+  if (c === 'permission-denied') return 'This Google account may not read these requests. Use the Math\'s account (the email in the Firestore rules), or ask for the rules to be updated.';
+  if (c.includes('unauthorized-domain')) return 'Firebase does not allow sign-in from this website yet: Authentication → Settings → Authorized domains → add gokakyaragallmathofficial.github.io.';
+  if (c.includes('operation-not-allowed')) return 'Google sign-in is not switched on yet: Firebase → Authentication → Sign-in method → Google → Enable.';
+  if (c.includes('api-key') || c.includes('invalid-api-key') || /API key/i.test(e?.message || '')) return 'Google refused the key for this website. Paste the Web app config below.';
+  if (c.includes('popup')) return 'The sign-in window was closed or blocked. Allow pop-ups for this page and try again.';
+  return e?.message || String(e);
+}
+
+async function privShow(page, force) {
+  fb();
+  if (!P.user) { signinCard(page); return; }
+  host(page).innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    if (page === 'prayers') await drawPrayers();
+    if (page === 'sevapay') await drawSevaPay();
+    if (page === 'annadana') await drawAnnadana(force);
+  } catch (e) {
+    if (e instanceof KeyProblem) throw e;
+    host(page).innerHTML = `<div class="banner bad">${esc(friendly(e))}</div>`;
+  }
+}
+
+async function load(coll) {
+  const snap = await getDocs(query(collection(db, coll), where('ch', '==', ch())));
+  const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  rows.sort((a, b) => (b.t?.toMillis?.() || 0) - (a.t?.toMillis?.() || 0));
+  return rows;
+}
+
+const userLine = () => `<div class="row" style="align-items:center"><span class="soft" style="flex:1">Signed in as ${esc(P.user.email)}${S.target === 'test' ? ' · showing TEST requests' : ''}</span>
+  <button data-reload>↻ Reload</button><button data-gout>Sign out of Google</button></div>`;
+function wireUser(page) {
+  $('[data-reload]', host(page)).onclick = () => guard(() => privShow(page, true));
+  $('[data-gout]', host(page)).onclick = () => guard(async () => { await fbSignOut(auth); });
+}
+function tabs(page, list) {
+  return `<div class="tabs">${list.map(([k, n, c]) => `<button data-tab="${k}" class="${P.tab[page] === k ? 'on' : ''}">${n} <span>${c}</span></button>`).join('')}</div>`;
+}
+function wireTabs(page) {
+  $$('[data-tab]', host(page)).forEach(b => b.onclick = () => { P.tab[page] = b.dataset.tab; privShow(page); });
+}
+const told = x => x.told ? '<span class="badge" style="background:var(--ok)">told ✓</span>'
+  : x.toldAt ? '<span class="badge" style="background:var(--bad)">phone not reached</span>' : '';
+
+/** Save the answer in Firestore, then start the form that tells only that phone (id only). */
+async function answer(coll, id, fields, form, label) {
+  await updateDoc(doc(db, coll, id), fields);
+  await startForm(form, { id }, label);
+}
+
+// ---------------- 🙏 Prayers ----------------
+
+const QUICK = ['🙏 ಗುರುಗಳ ಆಶೀರ್ವಾದ ಸದಾ ಇರಲಿ', '🙏 ನಿಮ್ಮ ಪ್ರಾರ್ಥನೆ ಗುರುಗಳ ಪಾದಕ್ಕೆ ಅರ್ಪಿಸಲಾಗಿದೆ', '🙏 गुरु का आशीर्वाद सदा रहे', '🙏 May Guru bless you always'];
+
+async function drawPrayers() {
+  const all = P.data.prayers = await load('prayers');
+  const by = s => all.filter(x => (s === 'new' ? x.status === 'new' : s === 'answered' ? ['pooja', 'replied'].includes(x.status) : x.status === 'hidden'));
+  const rows = by(P.tab.prayers);
+  host('prayers').innerHTML = userLine() + tabs('prayers', [['new', 'New', by('new').length], ['answered', 'Answered', by('answered').length], ['hidden', 'Hidden', by('hidden').length]])
+    + `<div class="list">${rows.map(x => `<div class="card" data-id="${esc(x.id)}"><div class="body">
+        <div class="ptext">${esc(x.text)}</div>
+        <div class="meta"><span>${esc(x.name || 'no name')}${x.town ? ' · ' + esc(x.town) : ''}</span><span>${esc(when(x.t))}</span>
+          <span>${LANG_NAME[x.lang] || esc(x.lang)}</span>${x.notify ? '<span>wants to be told</span>' : ''}${told(x)}</div>
+        ${x.status === 'pooja' ? '<div class="meta"><b>✓ Included in pooja</b></div>' : ''}
+        ${x.status === 'replied' ? `<div class="reply">💬 ${esc(x.reply)}</div>` : ''}</div>
+      <div class="actions">${x.status === 'new' ? '<button class="primary" data-pooja>✓ Included in pooja</button><button data-reply>💬 Reply</button><button data-hide>Hide</button>'
+        : x.status === 'hidden' ? '<button data-unhide>Show again</button>' : (x.toldAt && !x.told) ? '<button data-retell>Tell again</button>' : ''}</div></div>`).join('')
+      || '<div class="empty">Nothing here.</div>'}</div>`;
+  wireUser('prayers'); wireTabs('prayers');
+  $$('.card[data-id]', host('prayers')).forEach(card => {
+    const x = all.find(y => y.id === card.dataset.id);
+    const b = s => $(s, card);
+    if (b('[data-pooja]')) b('[data-pooja]').onclick = () => guard(async () => {
+      if (!liveOk('Mark as included in today\'s pooja and tell this devotee?')) return;
+      await answer('prayers', x.id, { status: 'pooja', repliedAt: serverTimestamp() }, 'prayer', 'included in pooja');
+      privShow('prayers');
+    });
+    if (b('[data-reply]')) b('[data-reply]').onclick = () => replyForm(x);
+    if (b('[data-hide]')) b('[data-hide]').onclick = () => guard(async () => { await updateDoc(doc(db, 'prayers', x.id), { status: 'hidden' }); privShow('prayers'); });
+    if (b('[data-unhide]')) b('[data-unhide]').onclick = () => guard(async () => { await updateDoc(doc(db, 'prayers', x.id), { status: 'new' }); privShow('prayers'); });
+    if (b('[data-retell]')) b('[data-retell]').onclick = () => guard(() => startForm('prayer', { id: x.id }, 'tell again'));
+  });
+}
+
+function replyForm(x) {
+  const f = dialog(`<h2>💬 Reply${testTag()}</h2>
+    <div class="ptext">${esc(x.text)}</div><div class="hint">${esc(x.name || 'no name')} · ${LANG_NAME[x.lang] || ''}</div>
+    <div class="chips">${QUICK.map((q, i) => `<button type="button" data-q="${i}">${esc(q)}</button>`).join('')}</div>
+    <label>Your reply (goes only to this devotee, as you type it)<textarea name="reply" maxlength="500"></textarea></label>`,
+  form => {
+    const reply = form.elements.reply.value.trim();
+    if (!reply) return 'Type a reply first.';
+    $('#dlg').close();
+    guard(async () => { await answer('prayers', x.id, { status: 'replied', reply, repliedAt: serverTimestamp() }, 'prayer', 'reply'); privShow('prayers'); });
+    return '';
+  });
+  $('#saveBtn').textContent = '📨 Send reply';
+  $$('[data-q]', f).forEach(b => b.onclick = () => { f.elements.reply.value = QUICK[+b.dataset.q]; });
+}
+
+// ---------------- 🧾 Seva payments ----------------
+
+async function nextReceipt(id) {
+  const year = new Date(Date.now() + 5.5 * 3600e3).getUTCFullYear();
+  const cref = doc(db, 'counters', `receipts-${ch()}-${year}`);
+  return runTransaction(db, async tx => {
+    const p = await tx.get(doc(db, 'seva_payments', id));
+    if (p.data()?.status === 'received') return p.data().receipt;   // already done (two admins at once)
+    const c = await tx.get(cref);
+    const n = (c.exists() ? c.data().n || 0 : 0) + 1;
+    const receipt = `${ch() === 'test' ? 'T' : 'R'}-${year}-${String(n).padStart(4, '0')}`;
+    tx.set(cref, { n });
+    tx.update(doc(db, 'seva_payments', id), { status: 'received', receipt, receivedAt: serverTimestamp() });
+    return receipt;
+  });
+}
+
+function csv(rows) {
+  const cols = ['receipt', 'status', 'seva', 'name', 'amount', 'upiRef', 'lang', 'when'];
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const text = [cols.join(',')].concat(rows.map(x => cols.map(c => q(c === 'when' ? when(x.t) : x[c])).join(','))).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: 'text/csv' }));
+  a.download = `seva-payments-${P.tab.sevapay}-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+}
+
+async function drawSevaPay() {
+  const all = P.data.seva = await load('seva_payments');
+  const by = s => all.filter(x => x.status === s);
+  const rows = by(P.tab.sevapay);
+  host('sevapay').innerHTML = userLine() + tabs('sevapay', [['pending', 'Pending', by('pending').length], ['received', 'Received', by('received').length], ['notfound', 'Not found', by('notfound').length]])
+    + `<div class="row"><span class="soft" style="flex:1">Check each UPI reference in the bank app, then tap Received or Not found. Only that devotee is told.</span><button data-csv>⬇ CSV</button></div>`
+    + `<div class="list">${rows.map(x => `<div class="card" data-id="${esc(x.id)}"><div class="body">
+        <h4>${esc(x.sevaName || x.seva)} · ₹${esc(x.amount)}</h4>
+        <div class="meta"><span>${esc(x.name)}</span><span>UPI ref <b>${esc(x.upiRef)}</b></span><span>${esc(when(x.t))}</span>
+          <span>${LANG_NAME[x.lang] || ''}</span>${x.receipt ? `<span>🧾 ${esc(x.receipt)}</span>` : ''}${told(x)}</div></div>
+      <div class="actions">${x.status === 'pending' ? '<button class="primary" data-ok>✓ Received → receipt</button><button class="danger" data-nf>✗ Not found</button>'
+        : (x.toldAt && !x.told) ? '<button data-retell>Tell again</button>' : ''}</div></div>`).join('') || '<div class="empty">Nothing here.</div>'}</div>`;
+  wireUser('sevapay'); wireTabs('sevapay');
+  $('[data-csv]', host('sevapay')).onclick = () => csv(rows);
+  $$('.card[data-id]', host('sevapay')).forEach(card => {
+    const x = all.find(y => y.id === card.dataset.id);
+    const b = s => $(s, card);
+    if (b('[data-ok]')) b('[data-ok]').onclick = () => guard(async () => {
+      if (!confirm(`₹${x.amount} with UPI reference ${x.upiRef} is in the bank account?\nThis gives the next receipt number and tells the devotee.`)) return;
+      const r = await nextReceipt(x.id);
+      await startForm('seva', { id: x.id }, `receipt ${r}`);
+      privShow('sevapay');
+    });
+    if (b('[data-nf]')) b('[data-nf]').onclick = () => guard(async () => {
+      if (!confirm(`No payment with UPI reference ${x.upiRef}? The devotee is asked to check it and send it again.`)) return;
+      await answer('seva_payments', x.id, { status: 'notfound', checkedAt: serverTimestamp() }, 'seva', 'not found');
+      privShow('sevapay');
+    });
+    if (b('[data-retell]')) b('[data-retell]').onclick = () => guard(() => startForm('seva', { id: x.id }, 'tell again'));
+  });
+}
+
+// ---------------- 🍚 Annadana ----------------
+
+const day = ymd => new Date(ymd + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', weekday: 'short' });
+
+async function drawAnnadana(force) {
+  const [all, pub, pays] = await Promise.all([load('annadana'), cload('annadana.json', force), load('seva_payments')]);
+  P.data.anna = all;
+  const paid = id => {
+    const p = pays.filter(x => x.annadanaId === id);
+    if (p.some(x => x.status === 'received')) return '<span class="badge" style="background:var(--ok)">✓ paid</span>';
+    if (p.some(x => x.status === 'pending')) return '<span class="badge" style="background:#F9A825">payment to check</span>';
+    return '<span class="badge" style="background:#9E9E9E">waiting for payment</span>';
+  };
+  const reqs = all.filter(x => x.status === 'new'), booked = all.filter(x => x.status === 'approved').sort((a, b) => a.date.localeCompare(b.date));
+  const t = P.tab.annadana;
+  let body = '';
+  if (t === 'requests') {
+    body = reqs.map(x => `<div class="card" data-id="${esc(x.id)}"><div class="body"><h4>${esc(day(x.date))}</h4>
+        <div class="meta"><span>${esc(x.name)}</span><span>📞 ${esc(x.phone)}</span><span>${esc(when(x.t))}</span><span>${LANG_NAME[x.lang] || ''}</span></div>
+        ${x.forWhom ? `<div class="meta">In whose name: <b>${esc(x.forWhom)}</b></div>` : ''}
+        <div class="meta">${x.show ? '✓ may show the name in the app' : '✗ name not shown in the app'}</div>
+        ${clash(pub, x.date) ? `<div class="banner bad">${esc(clash(pub, x.date))}</div>` : ''}</div>
+      <div class="actions"><button class="primary" data-ok>✓ Approve</button><button class="danger" data-no>✗ Decline</button>
+        <a href="tel:${esc(String(x.phone).replace(/[^+\d]/g, ''))}"><button type="button">📞 Call</button></a></div></div>`).join('') || '<div class="empty">No new requests.</div>';
+  } else if (t === 'booked') {
+    body = booked.map(x => {
+      const p = (pub.booked || []).find(b => b.date === x.date) || {};
+      return `<div class="card" data-id="${esc(x.id)}"><div class="body"><h4>${esc(day(x.date))} ${paid(x.id)}</h4>
+        <div class="meta"><span>${esc(x.name)}</span><span>📞 ${esc(x.phone)}</span>${x.forWhom ? `<span>${esc(x.forWhom)}</span>` : ''}${told(x)}</div>
+        <div class="meta">On the day: ${x.show ? `☑ shown in the 🔔 list` : '✗ name not shown (sponsor chose so)'}
+          ${x.show ? `<label class="check" style="display:inline-flex;gap:4px;margin-left:10px"><input type="checkbox" data-notify ${p.notify ? 'checked' : ''}> notify everyone that morning</label>` : ''}</div></div>
+        <div class="actions"><a href="tel:${esc(String(x.phone).replace(/[^+\d]/g, ''))}"><button type="button">📞 Call</button></a></div></div>`;
+    }).join('') || '<div class="empty">No booked days yet.</div>';
+  } else {
+    body = `<div class="card"><div class="body"><form id="annaSet" class="pageedit">
+      <label>Amount for one day (₹)<input type="number" name="amount" min="1" value="${esc(pub.amount)}"></label>
+      <label>Blocked days (one per line: 2027-01-15 Guru Purnima)<textarea name="blocked" rows="6">${esc((pub.blocked || []).map(b => `${b.date} ${b.note || ''}`.trim()).join('\n'))}</textarea></label>
+      <label class="check" style="flex-direction:row;display:flex;gap:6px"><input type="checkbox" name="showFeed" ${pub.showFeed !== false ? 'checked' : ''}> On the day, show “🍚 Today's annadana” in the 🔔 list (only when the sponsor allowed their name)</label>
+      <div class="row"><button class="primary" type="submit">Save</button></div></form></div></div>`;
+  }
+  host('annadana').innerHTML = userLine() + tabs('annadana', [['requests', 'Requests', reqs.length], ['booked', 'Booked', booked.length], ['settings', 'Settings', '']]) + `<div class="list">${body}</div>`;
+  wireUser('annadana'); wireTabs('annadana');
+  if (t === 'settings') $('#annaSet').onsubmit = ev => { ev.preventDefault(); guard(() => saveAnnaSettings(pub, ev.target)); };
+  $$('.card[data-id]', host('annadana')).forEach(card => {
+    const x = all.find(y => y.id === card.dataset.id);
+    const b = s => $(s, card);
+    if (b('[data-ok]')) b('[data-ok]').onclick = () => guard(() => approve(pub, x));
+    if (b('[data-no]')) b('[data-no]').onclick = () => guard(async () => {
+      if (!confirm(`Decline ${day(x.date)} for ${x.name}? Only this devotee is told.`)) return;
+      await answer('annadana', x.id, { status: 'declined', answeredAt: serverTimestamp() }, 'anna', `decline ${x.date}`);
+      privShow('annadana');
+    });
+    if (b('[data-notify]')) b('[data-notify]').onchange = e => guard(async () => {
+      const d = JSON.parse(JSON.stringify(pub));
+      const bk = (d.booked || []).find(y => y.date === x.date);
+      if (!bk) { alert('This day is not in the public calendar yet.'); return; }
+      bk.notify = e.target.checked;
+      await saveFile('annadana.json', d, `Annadana ${x.date}: notify everyone ${bk.notify ? 'on' : 'off'}`,
+        bk.notify ? `On ${x.date} at 7 AM, send “🍚 Today's annadana” to every devotee?` : 'No notification to everyone on that day?');
+    });
+  });
+}
+
+function clash(pub, date) {
+  if ((pub.blocked || []).some(b => b.date === date)) return 'This day is blocked.';
+  if ((pub.booked || []).some(b => b.date === date)) return 'This day is already booked.';
+  if (date < new Date().toISOString().slice(0, 10)) return 'This day has passed.';
+  return '';
+}
+
+async function approve(pub, x) {
+  const c = clash(pub, x.date);
+  if (c) { alert(c); return; }
+  if (!confirm(`Approve ${day(x.date)} for ${x.name}?\nOnly this devotee is told; the day turns red in the app${x.show ? ', with the name they allowed' : ''}.`)) return;
+  if (!(await cfresh('annadana.json'))) return;
+  await updateDoc(doc(db, 'annadana', x.id), { status: 'approved', answeredAt: serverTimestamp() });
+  const d = JSON.parse(JSON.stringify(C.cache['annadana.json']));
+  d.booked = (d.booked || []).filter(b => b.date !== x.date);
+  d.booked.push({ date: x.date, show: !!x.show, notify: false, title: x.show ? String(x.forWhom || '').slice(0, 100) : '', by: x.show ? String(x.name || '').slice(0, 100) : '' });
+  d.booked.sort((a, b) => a.date.localeCompare(b.date));
+  await csave('file-set', { file: 'annadana.json', data: JSON.stringify(d) }, `Annadana: ${x.date} booked`);
+  await startForm('anna', { id: x.id }, `approve ${x.date}`);
+  privShow('annadana');
+}
+
+async function saveAnnaSettings(pub, f) {
+  const amount = parseInt(f.elements.amount.value, 10);
+  if (!(amount > 0)) { alert('Give the amount.'); return; }
+  const blocked = [];
+  for (const line of f.elements.blocked.value.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const m = /^(\d{4}-\d{2}-\d{2})\s*(.*)$/.exec(line);
+    if (!m) { alert(`“${line}” must start with a date like 2027-01-15.`); return; }
+    if ((pub.booked || []).some(b => b.date === m[1])) { alert(`${m[1]} is already booked; it can't be blocked.`); return; }
+    blocked.push({ date: m[1], note: m[2].slice(0, 60) });
+  }
+  const d = { ...JSON.parse(JSON.stringify(pub)), amount, blocked, showFeed: f.elements.showFeed.checked };
+  if (JSON.stringify(d) === JSON.stringify(pub)) { alert('Nothing has changed.'); return; }
+  await saveFile('annadana.json', d, 'Annadana settings', 'Save the annadana amount and blocked days to the app?');
+}
+
+// ---------------- wiring into the dashboard ----------------
+
+window.privShow = privShow;
+window.PRIVATE_PAGES = PRIVATE_PAGES;
+if (PRIVATE_PAGES.includes(S.page)) privShow(S.page);
