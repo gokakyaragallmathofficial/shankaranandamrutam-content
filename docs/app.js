@@ -154,7 +154,9 @@ function signOut() {
 }
 
 async function guard(fn) {
+  if (!navigator.onLine) { toast('No internet connection. Nothing was sent: connect to the internet and try again.', true); return; }
   try { return await fn(); } catch (e) {
+    if (!navigator.onLine || e instanceof TypeError && /fetch/i.test(e.message)) { toast('No internet connection. Nothing was sent: connect to the internet and try again.', true); return; }
     if (e instanceof KeyProblem) { showSignin(e.message, true); banner(); return; }
     toast(e.message || String(e), true);
   }

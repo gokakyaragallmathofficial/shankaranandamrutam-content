@@ -7,7 +7,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as fbSignOut }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { collection, doc, getDocs, getFirestore, query, runTransaction, serverTimestamp, updateDoc, where }
+import { collection, doc, getDoc, getDocs, getFirestore, query, runTransaction, serverTimestamp, updateDoc, where }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 // The Firebase project of the app. These values are not secret (they are in every copy of the app).
@@ -113,6 +113,12 @@ const told = x => x.told ? '<span class="badge" style="background:var(--ok)">tol
 
 /** Save the answer in Firestore, then start the form that tells only that phone (id only). */
 async function answer(coll, id, fields, form, label) {
+  if (!navigator.onLine) throw new Error('No internet connection. Nothing was sent: connect to the internet and try again.');
+  const still = await getDoc(doc(db, coll, id));
+  if (!still.exists()) { alert('The devotee deleted this request from their phone.'); privShow(S.page, true); return; }
+  if (coll === 'prayers' && JSON.stringify(still.data().text) !== JSON.stringify((P.data.prayers || []).find(x => x.id === id)?.text ?? still.data().text)) {
+    alert('The devotee edited this prayer just now. It was reloaded: please read it again.'); privShow(S.page, true); return;
+  }
   await updateDoc(doc(db, coll, id), fields);
   await startForm(form, { id }, label);
 }
@@ -129,7 +135,7 @@ async function drawPrayers() {
     + `<div class="list">${rows.map(x => `<div class="card" data-id="${esc(x.id)}"><div class="body">
         <div class="ptext">${esc(x.text)}</div>
         <div class="meta"><span>${esc(x.name || 'no name')}${x.town ? ' · ' + esc(x.town) : ''}</span><span>${esc(when(x.t))}</span>
-          <span>${LANG_NAME[x.lang] || esc(x.lang)}</span>${x.notify ? '<span>wants to be told</span>' : ''}${told(x)}</div>
+          <span>${LANG_NAME[x.lang] || esc(x.lang)}</span>${x.notify ? '<span>wants to be told</span>' : ''}${x.edited ? `<span>✎ edited by the devotee ${esc(when(x.edited))}</span>` : ''}${told(x)}</div>
         ${x.status === 'pooja' ? '<div class="meta"><b>✓ Included in pooja</b></div>' : ''}
         ${x.status === 'replied' ? `<div class="reply">💬 ${esc(x.reply)}</div>` : ''}</div>
       <div class="actions">${x.status === 'new' ? '<button class="primary" data-pooja>✓ Included in pooja</button><button data-reply>💬 Reply</button><button data-hide>Hide</button>'
