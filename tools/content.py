@@ -421,6 +421,9 @@ def check_file(name, data):
         for s in data.get('social', []):
             if not str(s.get('url', '')).startswith('https://'):
                 raise Fail('Every social link must start with https://')
+        sw = str(data.get('sevaWhatsapp', '')).strip()
+        if sw and not re.fullmatch(r'\+?\d{10,15}', sw.replace(' ', '').replace('-', '')):
+            raise Fail('The seva booking WhatsApp number is not valid (like +91 99806 13267).')
     elif name == 'utsava.json':
         if not isinstance(data.get('festivals'), list) or not data['festivals']:
             raise Fail('No festivals.')

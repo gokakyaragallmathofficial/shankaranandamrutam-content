@@ -566,7 +566,7 @@ async function drawContact(force) {
   const c = await cload('contact.json', force);
   const host = $('#contact .ccontent');
   host.innerHTML = `<div class="card"><div class="body"><h4>${esc(c.name?.kn)}</h4><div class="meta">
-      <span>📞 ${esc(c.phone)}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span>
+      <span>📞 ${esc(c.phone)}</span><span>🙏 Seva bookings: ${esc(c.sevaWhatsapp || c.phone + ' (same as phone)')}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span>
       <span>${c.social.length} social links</span></div></div><div class="actions"><button class="primary" id="ctEdit">Edit</button></div></div>`;
   $('#ctEdit').onclick = () => contactForm(c);
 }
@@ -575,6 +575,8 @@ function contactForm(c) {
   dialog(`<h2>Contact${testTag()}</h2>
     <div class="two"><label>Phone<input type="text" name="phone" value="${esc(c.phone)}"></label>
       <label>Email<input type="text" name="email" value="${esc(c.email)}"></label></div>
+    <label>Seva booking WhatsApp number <span class="hint">(devotees' seva booking requests go here on WhatsApp; blank = the phone number above, which must then have WhatsApp)</span>
+      <input type="text" name="sevaWhatsapp" value="${esc(c.sevaWhatsapp || '')}" placeholder="+91 …"></label>
     <div class="two"><label>Map link<input type="text" name="maps" value="${esc(c.maps)}"></label>
       <label>WhatsApp channel link<input type="text" name="whatsapp" value="${esc(c.whatsapp)}"></label></div>
     ${four('name', 'Math name', c.name)}
@@ -589,6 +591,9 @@ function contactForm(c) {
       name: readFour(f, 'name'), place: readFour(f, 'place'), placeShort: readFour(f, 'placeShort') });
     if (!/^\+?[\d\s-]{8,16}$/.test(d.phone)) return 'The phone number is not valid.';
     if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(d.email)) return 'The email is not valid.';
+    d.sevaWhatsapp = g('sevaWhatsapp');
+    if (d.sevaWhatsapp && !/^\+?\d{10,15}$/.test(d.sevaWhatsapp.replace(/[\s-]/g, ''))) return 'The seva booking WhatsApp number is not valid (like +91 99806 13267).';
+    if (!d.sevaWhatsapp && !c.sevaWhatsapp) delete d.sevaWhatsapp;
     for (const k of ['name', 'place']) { const m = missing4(d[k]); if (m.length) return `${k === 'name' ? 'Math name' : 'Address'} missing in: ${m.join(', ')}.`; }
     d.social = c.social.map((x, k) => ({ ...x, url: g(`soc${k}`) })).filter((x, k) => !f.elements[`socdel${k}`].checked);
     if (d.social.some(x => !x.url.startsWith('https://'))) return 'Every link must start with https://';
