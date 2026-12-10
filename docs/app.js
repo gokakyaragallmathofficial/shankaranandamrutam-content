@@ -172,7 +172,7 @@ function toast(text, bad) {
 
 const WF = {
   send: ['announcement-send.yml', 'Send'], edit: ['announcement-edit.yml', 'Edit'],
-  remove: ['announcement-remove.yml', 'Remove'],
+  remove: ['announcement-remove.yml', 'Remove'], attend: ['announcement-attend.yml', 'Attend counts'],
   nadd: ['nudimuttu-add.yml', 'Add link'], nedit: ['nudimuttu-edit.yml', 'Replace link'],
   norder: ['nudimuttu-reorder.yml', 'Reorder'], nremove: ['nudimuttu-remove.yml', 'Remove link'],
   nbulk: ['nudimuttu-bulk.yml', 'Bulk paste'],
@@ -293,12 +293,14 @@ async function loadFiles(dir) {
 }
 
 async function loadAnn() {
-  const [state, items, archived, photos] = await Promise.all([
+  const [state, items, archived, photos, attend] = await Promise.all([
     readJSON(`${root()}announcements/state.json`, { seq: 0 }),
     loadFiles(`${root()}announcements/items`),
     loadFiles(`${root()}announcements/archive`),
     listDir('announcements'),
+    readJSON(`${root()}announcements/attend.json`, { counts: {} }),
   ]);
+  S.attend = attend || { counts: {} };
   const now = Date.now();
   S.ann = {
     seq: state.seq || 0,
@@ -342,14 +344,26 @@ function drawAnn() {
         : `<span>${S.tab === 'ended' ? 'Ended' : 'Ends'} ${esc(fmtTime(until(a)))}</span>`,
       a.edited ? `<span>✏️ Edited ${esc(fmtTime(Date.parse(a.edited)))}${a.edited_by ? ' by ' + esc(a.edited_by) : ''}</span>` : '',
     ].join('');
+    const att = a.attend ? attendLine(a) : '';
     const btns = S.tab === 'archived' ? '' : `<div class="actions">
         <button data-edit="${esc(a.id)}">Edit</button>
         <button class="danger" data-remove="${esc(a.id)}">Remove</button></div>`;
     return `<div class="card">${img}<div class="body"><h4>📢 ${esc(a.title)}</h4>
-      <div class="msgtxt">${esc(a.message)}</div><div class="meta">${meta}</div></div>${btns}</div>`;
+      <div class="msgtxt">${esc(a.message)}</div><div class="meta">${meta}</div>${att}</div>${btns}</div>`;
   }).join('');
+  $$('[data-attend]', list).forEach(b => b.onclick = () => guard(() => startForm('attend', {}, 'add up the answers')));
   $$('[data-edit]', list).forEach(b => b.onclick = () => guard(() => annForm(b.dataset.edit)));
   $$('[data-remove]', list).forEach(b => b.onclick = () => guard(() => removeAnn(b.dataset.remove)));
+}
+
+/** Admin only: the devotees' "🙋 I'll attend" answers, added up by the Attend counts form (also every 6 hours). */
+function attendLine(a) {
+  const c = (S.attend && S.attend.counts || {})[a.id];
+  const when = S.attend && S.attend.updated ? ` <span class="soft">· counted ${esc(fmtTime(Date.parse(S.attend.updated)))}</span>` : '';
+  const body = c ? `🙋 <b>${c.people}</b> coming <span class="soft">(${c.yes} phones)</span> · <b>${c.maybePeople}</b> maybe · ${c.no} not coming · <b>~${c.plates}</b> plates`
+                 : '🙋 No answers counted yet';
+  return `<div class="attend">${body}${when} <button class="small" data-attend>🔄 Refresh counts</button>
+    <div class="hint">Only you see these numbers. Plates = coming + half of maybe + 10% spare.</div></div>`;
 }
 
 // ---------------- announcements: create / edit / remove ----------------
@@ -371,6 +385,7 @@ async function annForm(id) {
         <textarea name="message">${esc(a ? a.message : '')}</textarea><span class="count" data-for="message"></span></label>
       <label>Event date (optional: reminders a week and a day before, 8 am)<input type="date" name="date" value="${esc(a ? a.date : '')}" min="${new Date().toISOString().slice(0, 10)}"></label>
       ${a ? `<label class="check"><input type="checkbox" name="clearDate"> Clear event date</label>` : ''}
+      <label class="check" id="attendRow"><input type="checkbox" name="attend" ${a && a.attend ? 'checked' : ''}> Show 🙋 “I'll attend” button <span class="hint">(for prasada count; needs an event date; closes after that day. Devotees never see the totals.)</span></label>
       <label>Show for (days, optional, 1–365${a ? ', counted from when it was sent' : ''})<input type="number" name="days" min="1" max="365" value="${esc(a && a.days ? a.days : '')}"></label>
       <label>Photo (optional) <span class="hint">To add a new one, <a href="https://github.com/${OWNER}/${REPO}/upload/main/announcements" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form.</span>
         <select name="photo">${photoOpts}</select></label>
@@ -384,7 +399,7 @@ async function annForm(id) {
   const val = () => ({
     title: f.title.value.trim(), message: f.message.value.replace(/\r/g, '').trim(), date: f.date.value,
     days: f.days.value.trim(), photo: f.photo.value, clearDate: f.clearDate ? f.clearDate.checked : false,
-    notify: f.notify.checked,
+    notify: f.notify.checked, attend: f.attend.checked,
   });
   const preview = () => {
     const v = val();
@@ -396,6 +411,7 @@ async function annForm(id) {
     const sent = a ? sentAt(a) : Date.now();
     const days = parseInt(v.days, 10);
     const end = days >= 1 && days <= 365 ? sent + days * DAY : (dayStart(date) ?? sent) + 31 * DAY;
+    f.attend.disabled = !date; $('#attendRow').classList.toggle('off', !date);
     $('#pvNotif').hidden = !v.notify; // the phone notification, only when one will be sent
     $('#pvNotif').innerHTML = `<b>${a ? '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: ' : ''}${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
     $('#saveBtn').textContent = a ? (v.notify ? 'Save and notify again' : 'Save changes') : (v.notify ? 'Send to everyone' : 'Save without notification');
@@ -404,6 +420,7 @@ async function annForm(id) {
       + (date ? `<div class="d">📅 ${esc(fmtDate(date))}</div>` : '')
       + (a ? `<div class="d">✏️ Edited · ${esc(fmtTime(Date.now()))}</div>` : '')
       + v.message.split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')
+      + (v.attend && date ? `<div class="pvatt"><b>ನೀವು ಬರುತ್ತೀರಾ?</b><span>ಬರುತ್ತೇನೆ</span><span>ಬಹುಶಃ</span><span>ಇಲ್ಲ</span></div>` : '')
       + `<div class="until">Showing until ${esc(fmtTime(end - 1))}</div>`;
   };
   f.oninput = preview; preview();
@@ -424,6 +441,7 @@ function check(v, isNew) {
   if (v.message && v.message.length > MESSAGE_MAX) return `The message is too long (at most ${MESSAGE_MAX} letters).`;
   if (v.days && !(/^\d{1,3}$/.test(v.days) && +v.days >= 1 && +v.days <= 365)) return 'Show for (days) must be a whole number from 1 to 365.';
   if (v.date && v.date < new Date().toISOString().slice(0, 10)) return 'The event date has already passed.';
+  if (v.attend && (v.clearDate || !v.date)) return 'The 🙋 “I\'ll attend” button needs an event date.';
   return '';
 }
 
@@ -441,7 +459,7 @@ async function saveAnn(a, v, f) {
     if (S.target === 'live' && !confirm(ask)) { $('#saveBtn').disabled = false; return; }
     $('#dlg').close();
     await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, show_days: v.days, photo: v.photo,
-                              notify: v.notify ? 'true' : 'false' }, v.title);
+                              attend: v.attend && v.date ? 'true' : 'false', notify: v.notify ? 'true' : 'false' }, v.title);
     return;
   }
   const inputs = { id: a.id };
@@ -452,6 +470,7 @@ async function saveAnn(a, v, f) {
   if (v.days && +v.days !== a.days) inputs.show_days = v.days;
   if (!v.photo && a.image) inputs.clear_photo = 'true';
   else if (v.photo && v.photo !== a.image) inputs.photo = v.photo;
+  if (v.attend !== !!a.attend) inputs.attend = v.attend ? 'on' : 'off';
   if (Object.keys(inputs).length === 1) { err.textContent = 'Nothing has changed.'; $('#saveBtn').disabled = false; return; }
   if (v.notify) {
     if (S.target === 'live' && !confirm('Save the changes and send the announcement to every devotee again as a notification?')) { $('#saveBtn').disabled = false; return; }

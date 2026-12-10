@@ -144,6 +144,8 @@ def feed_item(a):
             'image': a.get('image', ''), 'time': ms(sent), 'until': ms(until(a))}
     if isinstance(a.get('days'), int) and a['days'] > 0:
         item['days'] = a['days']
+    if a.get('attend') and a.get('date'):
+        item['attend'] = True  # v9.23: the app shows "Will you come?" until the event date
     edited = a.get('edited')
     if edited:
         try:
@@ -292,6 +294,9 @@ def create():
     date = check_date(env('EVENT_DATE'))
     days = check_days(env('SHOW_DAYS'))
     photo = check_photo(env('PHOTO'))
+    attend = truthy('ATTEND')
+    if attend and not date:
+        raise Fail('The "🙋 I\'ll attend" button needs an event date (it closes after that day).')
     notify = notify_choice(True)
     firebase()  # the key must work before anything is saved
     t = now()
@@ -306,6 +311,8 @@ def create():
              'sent': aid[:4] + '-' + aid[4:6] + '-' + aid[6:8], 'sent_by': actor()}
         if days:
             a['days'] = days
+        if attend:
+            a['attend'] = True
         write_json(path_of('items', aid), a)
         bump()
         created.clear()
@@ -335,6 +342,9 @@ def edit():
     days = check_days(env('SHOW_DAYS')) if env('SHOW_DAYS').strip() else None
     photo = check_photo(env('PHOTO')) if env('PHOTO').strip() else None
     clear_date, clear_photo = truthy('CLEAR_EVENT_DATE'), truthy('CLEAR_PHOTO')
+    attend = env('ATTEND').strip().lower()  # '' / keep = keep, on, off
+    if attend not in ('', 'keep', 'on', 'off'):
+        raise Fail('"I\'ll attend" must be keep, on or off.')
     if clear_date and date:
         raise Fail('Choose either a new event date or "Clear event date", not both.')
     if clear_photo and photo:
@@ -367,6 +377,12 @@ def edit():
             a['image'] = photo; changes.append(f'photo → {photo}')
         if clear_photo and a.get('image'):
             a['image'] = ''; changes.append('photo cleared')
+        if attend == 'on' and not a.get('attend'):
+            a['attend'] = True; changes.append('🙋 I\'ll attend button on')
+        if attend == 'off' and a.get('attend'):
+            a.pop('attend'); changes.append('🙋 I\'ll attend button off')
+        if a.get('attend') and not a.get('date'):
+            raise Fail('The "🙋 I\'ll attend" button needs an event date. Set a date or turn the button off.')
         if not changes:
             raise Fail('Nothing to change: every field was blank or the same as now.')
         if notify and until(a) < now():
@@ -444,6 +460,56 @@ def listing():
     finish_ok(f'{len(live)} live, {len(ended)} ended, {len(arch)} archived ({target()})')
 
 
+def attend_counts():
+    """Admin only: adds up the phones' answers (Firestore attend/<target>-<ID>/phones) into
+    announcements/attend.json for the dashboard. The app never shows these numbers."""
+    pid, s = firebase()
+    base = f'https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents'
+    out = {}
+    for a in load('items'):
+        if not a.get('attend'):
+            continue
+        c = {'yes': 0, 'maybe': 0, 'no': 0, 'people': 0, 'maybePeople': 0}
+        token = ''
+        while True:
+            url = f'{base}/attend/{target()}-{a["id"]}/phones?pageSize=300' + (f'&pageToken={token}' if token else '')
+            r = s.get(url, timeout=30)
+            if r.status_code == 404:
+                break
+            if r.status_code != 200:
+                raise Fail(f'Could not read the answers ({r.status_code}): {r.text[:200]}')
+            body = r.json()
+            for d in body.get('documents', []):
+                f = d.get('fields', {})
+                ans = f.get('a', {}).get('stringValue', '')
+                try:
+                    n = max(1, min(20, int(f.get('n', {}).get('integerValue', '1'))))
+                except ValueError:
+                    n = 1
+                if ans in c:
+                    c[ans] += 1
+                    if ans == 'yes': c['people'] += n
+                    if ans == 'maybe': c['maybePeople'] += n
+            token = body.get('nextPageToken', '')
+            if not token:
+                break
+        # Plates: everyone who said yes, plus half of the maybes, plus 10% spare.
+        c['plates'] = int(round((c['people'] + c['maybePeople'] / 2) * 1.1))
+        c['title'] = a.get('title', '')
+        c['date'] = a.get('date', '')
+        out[a['id']] = c
+    data = {'updated': now().isoformat(timespec='seconds'), 'counts': out}
+
+    def apply():
+        write_json(f'{root()}announcements/attend.json', data)
+        return len(out)
+
+    n, sha = save_with_retry(apply, f'Attend counts: {len(out)} announcements', [f'{root()}announcements'])
+    for aid, c in out.items():
+        say(f'- `{aid}` {c["title"]}: 🙋 {c["people"]} coming ({c["yes"]} phones) · {c["maybePeople"]} maybe · ~{c["plates"]} plates')
+    finish_ok(f'Counts updated for {n} announcements')
+
+
 def sync():
     """Rewrites the feed from the saved files (repairs a feed that failed to update)."""
     items = publish_feed()
@@ -480,7 +546,7 @@ def migrate():
 
 if __name__ == '__main__':
     actions = {'create': create, 'edit': edit, 'archive': archive, 'list': listing,
-               'sync': sync, 'migrate': migrate}
+               'sync': sync, 'migrate': migrate, 'attend': attend_counts}
     if len(sys.argv) < 2 or sys.argv[1] not in actions:
         sys.exit('Usage: announcements.py ' + '|'.join(actions))
     run(actions[sys.argv[1]])

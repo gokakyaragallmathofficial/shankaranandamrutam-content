@@ -45,8 +45,9 @@ BOOKS = {
 }
 LANGS = ('kn', 'mr', 'hi', 'en')
 FILES = list(BOOKS) + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
-                       'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json']
-SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json')
+                       'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json', 'patrike.json']
+SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.json')
+THEMES = ('gold', 'blue', 'green', 'maroon', 'amber')
 PAGES = ('parichaya', 'itihasa', 'aashirvachana', 'prastavane', 'munnudi', 'nivedane', 'prakashakara_matu',
          'lekhakara_parichaya', 'nanna_bagge')
 MEDIA_RE = re.compile(r'^media/[A-Za-z0-9_.-]+\.(png|jpg|jpeg|webp)$')
@@ -434,6 +435,8 @@ def check_file(name, data):
             raise Fail('The seva booking WhatsApp number is not valid (like +91 99806 13267).')
     elif name == 'sankalpa.json':
         check_sankalpa(data)
+    elif name == 'patrike.json':
+        check_patrike(data)
     elif name == 'utsava.json':
         if not isinstance(data.get('festivals'), list) or not data['festivals']:
             raise Fail('No festivals.')
@@ -443,6 +446,10 @@ def check_file(name, data):
             cover = f.get('cover', '')
             if cover and not MEDIA_RE.match(cover):
                 raise Fail(f'Cover picture name not allowed: {cover}')
+            if f.get('theme', '') not in ('',) + THEMES:
+                raise Fail(f'Unknown Home theme: {f.get("theme")}')
+            if not isinstance(f.get('toran', False), bool):
+                raise Fail('"Toran" must be on or off.')
     else:
         raise Fail(f'{name} can not be changed with this form.')
 
@@ -486,6 +493,70 @@ def check_sankalpa(data):
         raise Fail('The reminder time must look like 06:00.')
 
 
+def check_patrike(data):
+    """Monthly patrike: id YYYY-MM, the message in all 4 languages, events with text in all 4."""
+    issues = data.get('issues')
+    if not isinstance(issues, list):
+        raise Fail('No patrike list.')
+    seen = set()
+    for x in issues:
+        pid = str(x.get('id', ''))
+        if not re.fullmatch(r'20\d\d-(0[1-9]|1[0-2])', pid):
+            raise Fail(f'Patrike month "{pid}" must look like 2026-12.')
+        if pid in seen:
+            raise Fail(f'Two patrikes for {pid}.')
+        seen.add(pid)
+        missing = [l for l in LANGS if not str((x.get('message') or {}).get(l, '')).strip()]
+        if missing:
+            raise Fail(f'Patrike {pid}: the message from the math is needed in all 4 languages (missing: {", ".join(missing)}).')
+        seva = x.get('seva') or {}
+        filled = [l for l in LANGS if str(seva.get(l, '')).strip()]
+        if filled and len(filled) != 4:
+            raise Fail(f'Patrike {pid}: the seva line is needed in all 4 languages, or leave all 4 empty.')
+        events = x.get('events') or []
+        if len(events) > 12:
+            raise Fail(f'Patrike {pid}: at most 12 events.')
+        for e in events:
+            if len(str(e.get('day', ''))) > 12:
+                raise Fail(f'Patrike {pid}: an event date is too long.')
+            missing = [l for l in LANGS if not str((e.get('text') or {}).get(l, '')).strip()]
+            if missing:
+                raise Fail(f'Patrike {pid}: event "{(e.get("text") or {}).get("kn", "?")}" needs all 4 languages (missing: {", ".join(missing)}).')
+        cover = x.get('cover', '')
+        if cover and not MEDIA_RE.match(cover) and not re.fullmatch(r'photos/[^/]+/[^/]+\.(jpg|jpeg|png|webp)', cover, re.I):
+            raise Fail(f'Patrike {pid}: cover picture not allowed: {cover}')
+        if not isinstance(x.get('nudi', 0), int) or x.get('nudi', 0) < 0:
+            raise Fail(f'Patrike {pid}: the Nudimuttu number is not valid.')
+        if not isinstance(x.get('published', False), bool):
+            raise Fail(f'Patrike {pid}: "published" must be on or off.')
+
+
+PATRIKE_HEAD = {'kn': '📰 ಮಠದ ಪತ್ರಿಕೆ', 'mr': '📰 मठाची पत्रिका', 'hi': '📰 मठ की पत्रिका', 'en': '📰 Math patrike'}
+
+
+def notify_patrike(x):
+    """One notification per app language; a tap opens that month's patrike."""
+    session = firebase(required=False)
+    if not session:
+        say('No Firebase key: no notification sent.')
+        return
+    pid, s = session
+    channel = 'test' if target() == 'test' else 'all'
+    for lang in LANGS:
+        body = str((x.get('message') or {}).get(lang, '')).strip().replace('\n', ' ')
+        msg = {
+            'condition': f"'{channel}' in topics && 'lang_{lang}' in topics",
+            'notification': {'title': f"{PATRIKE_HEAD[lang]} · {x['id']}", 'body': body[:200]},
+            'data': {'type': 'patrike', 'id': x['id']},
+            'android': {'priority': 'high',
+                        'notification': {'channel_id': 'announcements', 'tag': f'patrike-{x["id"]}',
+                                         'click_action': OPEN}},
+        }
+        resp = s.post(f'https://fcm.googleapis.com/v1/projects/{pid}/messages:send', json={'message': msg}, timeout=30)
+        print('Notification', lang, resp.status_code, resp.text[:200])
+    say('Notification sent.')
+
+
 def bank_changed(old, new):
     keys = lambda d: (d.get('upi', {}).get('id'), d.get('upi', {}).get('qrUri'), d.get('upi', {}).get('qrImage'),
                       d.get('bank', {}).get('accNo'), d.get('bank', {}).get('ifsc'), d.get('bank', {}).get('accName'))
@@ -510,6 +581,12 @@ def op_file():
 
     desc, _ = save_with_retry(apply, lambda d: f'{d} updated', [folder()])
     publish()
+    # A patrike just published: tell devotees (when the form asked to).
+    pub = env('PUBLISH').strip()
+    if name == 'patrike.json' and pub and notify_choice(False):
+        issue = next((x for x in data.get('issues', []) if x.get('id') == pub and x.get('published')), None)
+        if issue:
+            notify_patrike(issue)
     finish_ok(f'Saved: {desc}')
 
 
@@ -533,6 +610,8 @@ def published_copy(name, data):
         return {**data, 'social': [s for s in data.get('social', []) if not s.get('archived')]}
     if name == 'utsava.json':
         return {**data, 'festivals': [f for f in data.get('festivals', []) if not f.get('archived')]}
+    if name == 'patrike.json':  # drafts stay on the dashboard
+        return {**data, 'issues': [x for x in data.get('issues', []) if x.get('published')]}
     return data
 
 

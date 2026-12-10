@@ -79,6 +79,14 @@ class AnnouncementRules(unittest.TestCase):
         self.assertNotIn('edited', A.feed_item({'id': '20261209-133000'}))
 
 
+class AttendFlag(unittest.TestCase):
+    def test_feed_has_attend_only_with_date(self):
+        a = {'id': '20261209-133000', 'title': 't', 'message': 'm', 'date': '2027-01-14', 'sent': '2026-12-09', 'attend': True}
+        self.assertTrue(A.feed_item(a).get('attend'))
+        self.assertNotIn('attend', A.feed_item(dict(a, date='')))
+        self.assertNotIn('attend', A.feed_item(dict(a, attend=False)))
+
+
 class YouTubeLinks(unittest.TestCase):
     def test_every_form(self):
         v = 'dQw4w9WgXcQ'

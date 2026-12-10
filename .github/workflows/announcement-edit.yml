@@ -37,6 +37,11 @@ on:
         description: 'Clear photo'
         type: boolean
         default: false
+      attend:
+        description: "Show 🙋 I'll attend button: keep, on or off"
+        type: choice
+        options: [keep, 'on', 'off']
+        default: keep
       notify:
         description: 'Notify again (send the updated announcement as a new notification)'
         type: boolean
@@ -78,6 +83,7 @@ jobs:
           PHOTO: ${{ inputs.photo }}
           CLEAR_EVENT_DATE: ${{ inputs.clear_event_date }}
           CLEAR_PHOTO: ${{ inputs.clear_photo }}
+          ATTEND: ${{ inputs.attend }}
           NOTIFY: ${{ inputs.notify }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}

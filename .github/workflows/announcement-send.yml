@@ -25,6 +25,10 @@ on:
         description: 'Photo, optional: exact file name uploaded into the announcements folder'
         required: false
         default: ''
+      attend:
+        description: "Show 🙋 I'll attend button (for prasada count). Needs an event date"
+        type: boolean
+        default: false
       notify:
         description: 'Notify devotees (untick = save silently: it shows in the app, no notification)'
         type: boolean
@@ -63,6 +67,7 @@ jobs:
           EVENT_DATE: ${{ inputs.event_date }}
           SHOW_DAYS: ${{ inputs.show_days }}
           PHOTO: ${{ inputs.photo }}
+          ATTEND: ${{ inputs.attend }}
           NOTIFY: ${{ inputs.notify }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}

@@ -5,7 +5,7 @@
    Loaded before app.js; everything here runs only after app.js has loaded. */
 'use strict';
 
-const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'sankalpa', 'pages'];
+const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'sankalpa', 'patrike', 'pages'];
 const LANGS4 = [['kn', 'ಕನ್ನಡ'], ['mr', 'मराठी'], ['hi', 'हिन्दी'], ['en', 'English']];
 const BOOKS = [
   ['KavyaLahari.json', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
@@ -65,7 +65,7 @@ async function contentShow(page, force) {
   if (!force && host.dataset.loaded === S.target) return;
   host.innerHTML = '<div class="empty">Loading…</div>';
   try {
-    await ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, pages: drawPages })[page](force);
+    await ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages })[page](force);
     host.dataset.loaded = S.target;
   } catch (e) {
     if (e instanceof KeyProblem) throw e;
@@ -392,7 +392,8 @@ async function drawUtsava(force) {
       <div class="body"><h4>${esc(x.name?.kn || x.id)}</h4><div class="meta">
         <span>${esc(x.name?.en || '')}</span><span>${esc(x.when?.kn || '')}</span>
         <span>${x.dates ? '📅 ' + esc(x.dates.join(', ')) : x.yearly ? 'every year' : ''}</span>
-        <span>${esc(x.place?.kn || '')}</span></div></div>
+        <span>${esc(x.place?.kn || '')}</span>
+        <span>${themeSwatch(x.theme)} ${esc(THEME_NAMES[x.theme || ''] || x.theme)}${x.toran ? ' · toran' : ''}</span></div></div>
       <div class="actions"><button data-edit>Edit</button>
         <button data-up ${i === 0 ? 'disabled' : ''}>▲</button><button data-down ${i === u.festivals.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="danger" data-del>Remove</button></div></div>`).join('')}</div>`;
@@ -413,6 +414,10 @@ async function drawUtsava(force) {
   });
 }
 
+const THEME_NAMES = { '': 'Gold & saffron', blue: 'Blue & purple', green: 'Green & olive', maroon: 'Maroon & pink', amber: 'Amber' };
+const THEME_COLORS = { '': ['#C98A1B', '#E8701A'], blue: ['#2B4C9B', '#6A3FA0'], green: ['#2E7D32', '#7C8B2A'], maroon: ['#7A1F2B', '#C2477A'], amber: ['#E0A100', '#F2C230'] };
+const themeSwatch = t => { const c = THEME_COLORS[t || ''] || THEME_COLORS['']; return `<i class="swatch" style="background:linear-gradient(90deg,${c[0]},${c[1]})"></i>`; };
+
 async function fesForm(u, i) {
   const x = i >= 0 ? u.festivals[i] : { id: '', days: 1, dates: [], name: {}, when: {}, programme: [{ title: {}, items: {} }], venue: {}, place: {}, map: '' };
   const media = await mediaList();
@@ -432,7 +437,10 @@ async function fesForm(u, i) {
     ${four('place', 'Place (short)', x.place)}
     <label>Map link<input type="text" name="map" value="${esc(x.map || '')}" placeholder="https://maps.app.goo.gl/…"></label>
     <label>Cover picture (optional) <span class="hint">To add one, <a href="${MEDIA_UPLOAD}${root()}content/media" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form. Never cropped.</span>
-      <select name="cover"><option value="">None</option>${media.map(m => `<option ${x.cover === 'media/' + m ? 'selected' : ''} value="media/${esc(m)}">${esc(m)}</option>`).join('')}</select></label>`,
+      <select name="cover"><option value="">None</option>${media.map(m => `<option ${x.cover === 'media/' + m ? 'selected' : ''} value="media/${esc(m)}">${esc(m)}</option>`).join('')}</select></label>
+    <label>Home theme on the festival day(s) <span class="hint">(the app's top bar takes these colours on its own, and goes back to normal the next day)</span>
+      <div class="themes">${Object.entries(THEME_NAMES).map(([k, n]) => `<label class="theme"><input type="radio" name="theme" value="${k}" ${(x.theme === 'gold' ? '' : x.theme || '') === k ? 'checked' : ''}>${themeSwatch(k)} ${esc(n)}</label>`).join('')}</div></label>
+    <label class="check"><input type="checkbox" name="toran" ${x.toran ? 'checked' : ''}> Show toran under the top bar</label>`,
   f => {
     const g = n => (f.elements[n]?.value || '').trim();
     const d = JSON.parse(JSON.stringify(x));
@@ -450,6 +458,9 @@ async function fesForm(u, i) {
     d.map = g('map');
     if (d.map && !d.map.startsWith('https://')) return 'The map link must start with https://';
     if (g('cover')) d.cover = g('cover'); else delete d.cover;
+    const th = (f.querySelector('[name=theme]:checked') || {}).value || '';
+    if (th && th !== 'gold') d.theme = th; else delete d.theme;
+    if (f.elements.toran.checked) d.toran = true; else delete d.toran;
     const all = JSON.parse(JSON.stringify(u));
     if (i >= 0) all.festivals[i] = d; else all.festivals.push(d);
     if (JSON.stringify(all) === JSON.stringify(u)) return 'Nothing has changed.';
@@ -759,6 +770,159 @@ function sankalpaForm(s) {
     refresh();
   };
   refresh();
+}
+
+// ---------------- Patrike (monthly newsletter, v9.23) ----------------
+
+const MONTHS_KN = ['ಜನವರಿ', 'ಫೆಬ್ರವರಿ', 'ಮಾರ್ಚ್', 'ಏಪ್ರಿಲ್', 'ಮೇ', 'ಜೂನ್', 'ಜುಲೈ', 'ಆಗಸ್ಟ್', 'ಸೆಪ್ಟೆಂಬರ್', 'ಅಕ್ಟೋಬರ್', 'ನವೆಂಬರ್', 'ಡಿಸೆಂಬರ್'];
+const istMonth = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7);
+const monthName = id => { const [y, m] = id.split('-'); return `${MONTHS_KN[+m - 1]} ${y}`; };
+const sameFour = t => ({ kn: t, mr: t, hi: t, en: t });
+
+async function nudiIds(force) {
+  const content = await cload('content.json', force);
+  return (content.nudimuttugalu || []).map((x, i) => (typeof x === 'string' ? { id: i + 1, text: x } : x)).filter(x => !x.archived);
+}
+
+/** A draft for the month from the festivals and dated announcements. Nothing is sent. */
+async function patrikeDraft(id) {
+  const [u, nudis, ann] = await Promise.all([cload('utsava.json'), nudiIds(), loadFiles(`${root()}announcements/items`)]);
+  const events = [];
+  let cover = '';
+  for (const f of u.festivals || []) {
+    if (f.archived) continue;
+    for (const d of f.dates || []) {
+      if (d.slice(0, 7) !== id) continue;
+      events.push({ day: d.slice(8, 10), text: { ...{ kn: '', mr: '', hi: '', en: '' }, ...(f.name || {}) } });
+      if (!cover && f.cover) cover = f.cover;
+    }
+  }
+  for (const a of ann) if ((a.date || '').slice(0, 7) === id) events.push({ day: a.date.slice(8, 10), text: sameFour(a.title) });
+  events.sort((x, y) => x.day.localeCompare(y.day));
+  const [y, m] = id.split('-').map(Number);
+  const nudi = nudis.length ? nudis[(y * 12 + m) % nudis.length].id : 0;
+  return { id, cover, message: { kn: '', mr: '', hi: '', en: '' }, events: events.slice(0, 12), nudi, published: false };
+}
+
+async function drawPatrike(force) {
+  const p = await cload('patrike.json', force);
+  const host = $('#patrike .ccontent');
+  const issues = [...(p.issues || [])].sort((a, b) => b.id.localeCompare(a.id));
+  const cur = istMonth();
+  const has = issues.some(x => x.id === cur);
+  host.innerHTML = `<div class="row"><span class="soft" style="flex:1">The monthly patrike shows only in the app's 🔔 list, pinned for its month.
+      A draft stays here until you publish it; nothing is sent by itself.</span>
+      ${has ? '' : `<button class="primary" id="ptNew">＋ Make ${esc(monthName(cur))} draft</button>`}</div>
+    <div class="list">${issues.map(x => `<div class="card" data-id="${esc(x.id)}">
+      ${x.cover ? `<img class="thumb" style="object-fit:contain" src="${esc(rawContent(x.cover))}" alt="">` : ''}
+      <div class="body"><h4>📰 ${esc(monthName(x.id))} <span class="badge" style="background:${x.published ? 'var(--saffron)' : '#9E9E9E'}">${x.published ? 'Published' : 'Draft'}</span></h4>
+        <div class="msgtxt">${esc(x.message?.kn || '(no message yet)')}</div>
+        <div class="meta"><span>${(x.events || []).length} events</span><span>💬 Nudimuttu ${esc(x.nudi || '—')}</span>
+          ${x.publishedAt ? `<span>Sent ${esc(fmtTime(Date.parse(x.publishedAt)))}</span>` : ''}</div></div>
+      <div class="actions"><button data-edit>Edit</button>${x.published ? '' : '<button class="primary" data-pub>Publish + notify</button>'}</div></div>`).join('')
+      || '<div class="empty">No patrike yet.</div>'}</div>`;
+  const nb = $('#ptNew');
+  if (nb) nb.onclick = () => guard(async () => patrikeForm(p, await patrikeDraft(cur), true));
+  $$('.card[data-id]', host).forEach(card => {
+    const x = issues.find(i => i.id === card.dataset.id);
+    $('[data-edit]', card).onclick = () => guard(() => patrikeForm(p, x, false));
+    const pb = $('[data-pub]', card);
+    if (pb) pb.onclick = () => guard(() => patrikeSave(p, x, true));
+  });
+}
+
+const rawContent = f => `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/${root()}content/${f}`;
+
+function patrikeProblem(x) {
+  let m = missing4(x.message || {});
+  if (m.length) return `The message from the math is missing in: ${m.join(', ')}.`;
+  const sv = x.seva || {};
+  if (LANGS4.some(([l]) => sv[l]) && (m = missing4(sv)).length) return `The seva line is missing in: ${m.join(', ')} (or leave all 4 empty).`;
+  if ((x.events || []).length > 12) return 'At most 12 events.';
+  for (const [i, e] of (x.events || []).entries()) {
+    if (!/^\d{1,2}(-\d{1,2})?$/.test(e.day || '')) return `Event ${i + 1}: the date must be a day like 18 or 18-20.`;
+    if ((m = missing4(e.text || {})).length) return `Event ${i + 1} is missing in: ${m.join(', ')}.`;
+  }
+  if (!Number.isInteger(x.nudi) || x.nudi < 0) return 'Choose a Nudimuttu number.';
+  return '';
+}
+
+async function patrikeSave(p, x, publish) {
+  const bad = patrikeProblem(x);
+  if (bad) { alert(bad); return false; }
+  if (!(await cfresh('patrike.json'))) { $('#dlg').close(); return false; }
+  const ask = publish ? `Publish the ${monthName(x.id)} patrike and send a notification to every devotee now?` : `Save the ${monthName(x.id)} patrike as a draft (devotees don't see it)?`;
+  if (!liveOk(ask)) return false;
+  const d = JSON.parse(JSON.stringify(p));
+  const y = JSON.parse(JSON.stringify(x));
+  if (publish) { y.published = true; y.publishedAt = new Date().toISOString(); }
+  d.issues = (d.issues || []).filter(i => i.id !== y.id);
+  d.issues.push(y);
+  d.issues.sort((a, b) => a.id.localeCompare(b.id));
+  $('#dlg').close();
+  const payload = { file: 'patrike.json', data: JSON.stringify(d) };
+  if (publish) payload.publish = y.id;
+  await csave('file-set', payload, `Patrike ${y.id}${publish ? ': publish' : ': draft'}`, !!publish);
+  return true;
+}
+
+async function patrikeForm(p, x, isNew) {
+  const [media, nudis] = await Promise.all([mediaList(), nudiIds()]);
+  let events = JSON.parse(JSON.stringify(x.events || []));
+  const evRows = () => events.map((e, i) => `<div class="ptev" data-i="${i}"><div class="skline"><b>Event ${i + 1}</b>
+      <label>Day<input type="text" name="ed${i}" value="${esc(e.day)}" placeholder="18"></label>
+      <button type="button" class="danger" data-rm="${i}">Remove</button></div>${four(`et${i}`, `Event ${i + 1}`, e.text)}</div>`).join('');
+  const f = dialog(`<h2>📰 Patrike · ${esc(monthName(x.id))}${testTag()}</h2>
+    <div class="grid"><div>
+    <label>Cover picture (optional; never cropped) <span class="hint">To add one, <a href="${MEDIA_UPLOAD}${root()}content/media" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form.</span>
+      <select name="cover"><option value="">None</option>${media.map(m => `<option ${x.cover === 'media/' + m ? 'selected' : ''} value="media/${esc(m)}">${esc(m)}</option>`).join('')}</select></label>
+    ${four('message', 'Message from the math (all 4 languages)', x.message, true)}
+    ${four('seva', 'Seva line (optional: all 4 or none)', x.seva)}
+    <fieldset class="four" style="grid-template-columns:1fr"><legend>Events this month</legend><div id="ptEvents">${evRows()}</div>
+      <button type="button" id="ptAdd">＋ Add event</button></fieldset>
+    <label>Nudimuttu of the month<select name="nudi">${nudis.map(n => `<option value="${n.id}" ${n.id === x.nudi ? 'selected' : ''}>${n.id} · ${esc(String(n.text || '').slice(0, 60))}</option>`).join('')}</select></label>
+    <label class="check"><input type="checkbox" name="pub" ${x.published ? 'checked disabled' : ''}> Publish now and notify devotees <span class="hint">(untick = save as a draft)</span></label>
+    </div><div><div class="phone"><div class="bar">📰 ಪತ್ರಿಕೆ</div><div class="pv" id="ptPv"></div></div></div></div>`,
+  form => {
+    const y = read();
+    const bad = patrikeProblem(y);
+    if (bad) return bad;
+    const publish = !x.published && form.elements.pub.checked;
+    if (!publish && !isNew && JSON.stringify(y) === JSON.stringify(x)) return 'Nothing has changed.';
+    guard(() => patrikeSave(p, y, publish));
+    return '';
+  });
+  const syncEvents = () => { events = events.map((e, i) => ({ day: (f.elements[`ed${i}`]?.value || '').trim(), text: readFour(f, `et${i}`) })); };
+  const redraw = () => {
+    $('#ptEvents').innerHTML = evRows();
+    $$('[data-rm]', f).forEach(b => b.onclick = () => { syncEvents(); events.splice(+b.dataset.rm, 1); redraw(); });
+    preview();
+  };
+  const read = () => {
+    syncEvents();
+    const y = { ...JSON.parse(JSON.stringify(x)), cover: f.elements.cover.value, message: readFour(f, 'message'), events: JSON.parse(JSON.stringify(events)),
+      nudi: parseInt(f.elements.nudi.value, 10) || 0 };
+    const sv = readFour(f, 'seva');
+    if (LANGS4.some(([l]) => sv[l])) y.seva = sv; else delete y.seva;
+    return y;
+  };
+  const preview = () => {
+    const y = read();
+    const n = nudis.find(z => z.id === y.nudi);
+    $('#ptPv').innerHTML = (y.cover ? `<img style="object-fit:contain;max-height:220px" src="${esc(rawContent(y.cover))}" alt="">` : '')
+      + `<h3>${esc(monthName(y.id))}</h3>`
+      + `<p>${esc(y.message.kn || '…')}</p>`
+      + (y.events.length ? `<div class="d"><b>ಈ ತಿಂಗಳ ಕಾರ್ಯಕ್ರಮಗಳು</b></div>` + y.events.map(e => `<p>📅 ${esc(e.day)} · ${esc(e.text.kn)}</p>`).join('') : '')
+      + (y.seva ? `<p>🙏 ${esc(y.seva.kn)}</p>` : '')
+      + (n ? `<div class="d"><b>💬 ನುಡಿಮುತ್ತು</b></div><p>${esc(String(n.text || ''))}</p>` : '')
+      + `<div class="until">📤 WhatsApp ಗೆ ಚಿತ್ರವಾಗಿ ಹಂಚಿ</div>`;
+    const err = patrikeProblem(y);
+    $('#saveBtn').textContent = !x.published && f.elements.pub.checked ? 'Publish + notify' : 'Save';
+    $('.err', f).textContent = err && err.startsWith('Event') ? err : '';
+  };
+  f.oninput = preview;
+  $('#ptAdd').onclick = () => { syncEvents(); if (events.length >= 12) { alert('At most 12 events.'); return; } events.push({ day: '', text: {} }); redraw(); };
+  redraw();
 }
 
 // ---------------- Pages ----------------

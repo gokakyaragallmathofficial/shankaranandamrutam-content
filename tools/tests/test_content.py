@@ -152,6 +152,34 @@ class ContentForms(unittest.TestCase):
         pub = json.load(open(os.path.join(d, 'test', m['rev'], 'sankalpa.json'), encoding='utf-8'))
         self.assertEqual(pub['days'][1]['from'], 10)
 
+    def test_patrike_rules(self):
+        four = {'kn': 'ಕ', 'mr': 'म', 'hi': 'ह', 'en': 'e'}
+        issue = {'id': '2026-12', 'cover': '', 'message': dict(four), 'events': [{'day': '18', 'text': dict(four)}],
+                 'nudi': 3, 'published': False}
+        bad = {'version': 1, 'issues': [dict(issue, message={'kn': 'ಕ', 'mr': '', 'hi': '', 'en': ''})]}
+        r = self.run_op('file-set', FILE='patrike.json', DATA=json.dumps(bad))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('all 4 languages', r.stdout + r.stderr)
+        bad = {'version': 1, 'issues': [dict(issue, id='2026-13')]}
+        self.assertNotEqual(self.run_op('file-set', FILE='patrike.json', DATA=json.dumps(bad)).returncode, 0)
+        good = {'version': 1, 'issues': [dict(issue), dict(issue, id='2026-11', published=True)]}
+        r = self.run_op('file-set', FILE='patrike.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d, m = self.published()
+        pub = json.load(open(os.path.join(d, 'test', m['rev'], 'patrike.json'), encoding='utf-8'))
+        self.assertEqual([x['id'] for x in pub['issues']], ['2026-11'])   # the draft stays on the dashboard
+
+    def test_festival_theme(self):
+        u = self.book('utsava.json')
+        bad = json.loads(json.dumps(u))
+        bad['festivals'][0]['theme'] = 'pink'
+        self.assertNotEqual(self.run_op('file-set', FILE='utsava.json', DATA=json.dumps(bad)).returncode, 0)
+        good = json.loads(json.dumps(u))
+        good['festivals'][0]['theme'] = 'blue'
+        good['festivals'][0]['toran'] = True
+        r = self.run_op('file-set', FILE='utsava.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
