@@ -4,7 +4,7 @@
    "id": "aradhana",
    "days": 1,
    "dates": [
-    "2027-02-18"
+    "2027-02-17"
    ],
    "name": {
     "kn": "ಶ್ರೀ ಸದ್ಗುರು ಶಂಕರಾನಂದ ಸ್ವಾಮಿಗಳ ಆರಾಧನಾ ಮಹೋತ್ಸವ",
@@ -306,5 +306,5 @@
    "map": "https://www.google.com/maps/search/?api=1&query=Sri+Sadguru+Yaragall+Swami+Sansthan+Math+Mahalingadham+Gokak+Falls"
   }
  ],
- "version": 1
+ "version": 2
 }
