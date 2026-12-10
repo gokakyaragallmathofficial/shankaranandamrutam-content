@@ -51,6 +51,15 @@ jobs:
             git push origin HEAD:main
           fi
 
+      - name: Copy the photos to the published repository (live and test)
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          git pull -q --rebase origin main || true
+          TARGET=live python tools/content.py publish-quiet
+          TARGET=test python tools/content.py publish-quiet
+
       - name: Update the app's feed (new-photo notes)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

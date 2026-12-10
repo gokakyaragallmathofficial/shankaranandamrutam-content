@@ -65,6 +65,7 @@ jobs:
           PHOTO: ${{ inputs.photo }}
           NOTIFY: ${{ inputs.notify }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: python tools/announcements.py create
       # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
       - if: always() && steps.act.outputs.result_name != ''

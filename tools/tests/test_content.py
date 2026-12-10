@@ -1,0 +1,134 @@
+"""End-to-end checks of tools/content.py with local git repositories (no network, no Firebase)."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.join(HERE, '..')
+REPO_ROOT = os.path.abspath(os.path.join(TOOLS, '..'))
+
+
+def sh(*a, cwd=None):
+    subprocess.run(a, cwd=cwd, check=True, capture_output=True)
+
+
+class ContentForms(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        origin, pub = os.path.join(cls.tmp, 'origin.git'), os.path.join(cls.tmp, 'pub.git')
+        sh('git', 'init', '-q', '--bare', '-b', 'main', origin)
+        sh('git', 'init', '-q', '--bare', '-b', 'main', pub)
+        seed = os.path.join(cls.tmp, 'seed')
+        os.makedirs(seed)
+        shutil.copytree(os.path.join(REPO_ROOT, 'test', 'content'), os.path.join(seed, 'test', 'content'))
+        shutil.copytree(TOOLS, os.path.join(seed, 'tools'), ignore=shutil.ignore_patterns('__pycache__'))
+        for c in (('git', 'init', '-q', '-b', 'main'), ('git', 'add', '-A'),
+                  ('git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'seed'),
+                  ('git', 'push', '-q', origin, 'main')):
+            sh(*c, cwd=seed)
+        p2 = os.path.join(cls.tmp, 'p2')
+        sh('git', 'clone', '-q', pub, p2)
+        open(os.path.join(p2, 'README.md'), 'w').write('x')
+        for c in (('git', 'add', '-A'), ('git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'r'),
+                  ('git', 'push', '-q', 'origin', 'HEAD:main')):
+            sh(*c, cwd=p2)
+        cls.work = os.path.join(cls.tmp, 'work')
+        sh('git', 'clone', '-q', origin, cls.work)
+        cls.pub = pub
+
+    def run_op(self, op, **env):
+        e = {**os.environ, 'TARGET': 'test', 'PUBLISH_TOKEN': 'x', 'PUBLISHED_URL': self.pub,
+             'FIREBASE_SERVICE_ACCOUNT': '', 'GITHUB_ACTOR': 'tester', 'GITHUB_OUTPUT': '', 'GITHUB_STEP_SUMMARY': ''}
+        e.update({k: str(v) for k, v in env.items()})
+        r = subprocess.run([sys.executable, 'tools/content.py', op], cwd=self.work, env=e,
+                           capture_output=True, text=True)
+        return r
+
+    def book(self, name='Stuti.json'):
+        sh('git', 'fetch', '-q', 'origin', 'main', cwd=self.work)
+        sh('git', 'reset', '-q', '--hard', 'origin/main', cwd=self.work)
+        return json.load(open(os.path.join(self.work, 'test/content', name), encoding='utf-8'))
+
+    def published(self):
+        d = os.path.join(self.tmp, 'pubcheck')
+        shutil.rmtree(d, ignore_errors=True)
+        sh('git', 'clone', '-q', self.pub, d)
+        m = json.load(open(os.path.join(d, 'test', 'manifest.json'), encoding='utf-8'))
+        return d, m
+
+    def test_add_edit_move_archive_restore(self):
+        r = self.run_op('song-add', FILE='Stuti.json', TITLE='ಹೊಸ ಸ್ತುತಿ', LYRICS='ಸಾಲು ಒಂದು\nಸಾಲು ಎರಡು', POSITION='1',
+                        NOTIFY='false')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        b = self.book()
+        self.assertEqual(b[0]['songTitle'], 'ಹೊಸ ಸ್ತುತಿ')
+        self.assertEqual(b[0]['id'], '3')                       # never reuses 1 or 2
+        self.assertEqual([s['songNo'] for s in b], ['1.', '2.', '3.'])
+        self.assertEqual(b[1]['id'], '1')                       # old songs keep their IDs
+
+        d, m = self.published()
+        self.assertIn('Stuti.json', m['files'])
+        pubbook = json.load(open(os.path.join(d, 'test', m['rev'], 'Stuti.json'), encoding='utf-8'))
+        self.assertEqual(len(pubbook), 3)
+        self.assertTrue(all(b'{rev}' in x.encode() for x in m['bases']))
+
+        r = self.run_op('song-edit', FILE='Stuti.json', ID='3', LYRICS='ತಿದ್ದಿದ ಸಾಲು', NOTIFY='false',
+                        FIX=json.dumps({'en': {'songTitle': 'Hosa Stuti', 'songLyrics': ''}}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        b = self.book()
+        self.assertEqual(b[0]['songLyrics'], 'ತಿದ್ದಿದ ಸಾಲು')
+        self.assertEqual(b[0]['songTitle'], 'ಹೊಸ ಸ್ತುತಿ')        # blank title keeps the old one
+        self.assertEqual(b[0]['fix']['en']['songTitle'], 'Hosa Stuti')
+
+        self.assertEqual(self.run_op('song-move', FILE='Stuti.json', ID='3', POSITION='3').returncode, 0)
+        self.assertEqual([s['id'] for s in self.book()], ['1', '2', '3'])
+
+        self.assertEqual(self.run_op('song-archive', FILE='Stuti.json', ID='1').returncode, 0)
+        b = self.book()
+        self.assertEqual(len(b), 3)                              # nothing erased
+        self.assertTrue(b[0].get('archived'))
+        self.assertEqual([s['songNo'] for s in b if not s.get('archived')], ['1.', '2.'])
+        d, m = self.published()
+        pubbook = json.load(open(os.path.join(d, 'test', m['rev'], 'Stuti.json'), encoding='utf-8'))
+        self.assertEqual([s['id'] for s in pubbook], ['2', '3'])  # archived left out for the app
+
+        self.assertEqual(self.run_op('song-restore', FILE='Stuti.json', ID='1', POSITION='1').returncode, 0)
+        self.assertEqual([s['id'] for s in self.book() if not s.get('archived')], ['1', '2', '3'])
+
+    def test_bad_inputs_change_nothing(self):
+        before = self.book()
+        for env in ({'FILE': 'Stuti.json', 'TITLE': '', 'LYRICS': 'x'},
+                    {'FILE': 'GuruCharitamruta.json', 'TITLE': 'x', 'LYRICS': 'x'},
+                    {'FILE': 'Stuti.json', 'TITLE': 'x', 'LYRICS': 'x', 'POSITION': '99'}):
+            self.assertNotEqual(self.run_op('song-add', **env).returncode, 0)
+        self.assertEqual(self.book(), before)
+
+    def test_nudimuttu(self):
+        r = self.run_op('nudi-add', TEXT='ಹೊಸ ನುಡಿಮುತ್ತು', NOTIFY='false')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        items = self.book('content.json')['nudimuttugalu']
+        self.assertEqual(items[-1], {'id': 104, 'text': 'ಹೊಸ ನುಡಿಮುತ್ತು'})
+        self.assertEqual(self.run_op('nudi-archive', ID='5').returncode, 0)
+        d, m = self.published()
+        c = json.load(open(os.path.join(d, 'test', m['rev'], 'content.json'), encoding='utf-8'))
+        self.assertNotIn(5, [x['id'] for x in c['nudimuttugalu']])
+
+    def test_seva_rules(self):
+        seva = self.book('seva.json')
+        bad = json.loads(json.dumps(seva))
+        bad['sevas'][0]['name']['hi'] = ''
+        self.assertNotEqual(self.run_op('file-set', FILE='seva.json', DATA=json.dumps(bad)).returncode, 0)
+        good = json.loads(json.dumps(seva))
+        good['bank']['ifsc'] = 'UBIN0537498'
+        r = self.run_op('file-set', FILE='seva.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.book('seva.json')['changed'])      # bank change → app shows a note
+
+
+if __name__ == '__main__':
+    unittest.main()

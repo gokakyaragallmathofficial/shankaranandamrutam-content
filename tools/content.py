@@ -1,0 +1,690 @@
+"""App content the Math edits online (v9.21 app): the books, Nudimuttugalu, pages, festivals,
+seva / bank / UPI and contact details.
+
+The master copy is in this repository, content/ (live) and test/content/ (only the test copy of
+the app). Every change: check → save here (commit names the action and who did it) → publish:
+a clean copy (archived items left out) goes to the public repository
+shankaranandamrutam-published, the app is told through Firestore (feed/main or feed/test, field
+"content") → only then, if asked for, the notification.
+
+Nothing is ever erased: "remove" archives an item (it disappears from the app, stays here and can
+be restored). Songs keep a permanent ID, so favourites and links keep pointing at the same song
+when songs are added, moved or removed.
+
+Usage: python tools/content.py <op>   (inputs come from environment variables, see each op)
+  song-add | song-edit | song-move | song-archive | song-restore
+  nudi-add | nudi-edit | nudi-move | nudi-archive | nudi-restore
+  page-set | file-set | publish | check
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import (REPO, Fail, actor, clean_text, finish_ok, firebase, ms, now, read_json, root, run,
+                    save_with_retry, say, target, write_json, write_versioned)
+
+OWNER = REPO.split('/')[0]
+PUBLISHED = os.environ.get('PUBLISHED_REPO', f'{OWNER}/shankaranandamrutam-published')
+
+BOOKS = {
+    'KavyaLahari.json': {'kn': 'ಕಾವ್ಯ ಲಹರಿ', 'mr': 'काव्य लहरी', 'hi': 'काव्य लहरी', 'en': 'Kavya Lahari'},
+    'KavyaSudha.json': {'kn': 'ಕಾವ್ಯ ಸುಧಾ', 'mr': 'काव्य सुधा', 'hi': 'काव्य सुधा', 'en': 'Kavya Sudha'},
+    'Kavyamruta.json': {'kn': 'ಕಾವ್ಯಾಮೃತ', 'mr': 'काव्यामृत', 'hi': 'काव्यामृत', 'en': 'Kavyamruta'},
+    'ParampareHadugalu.json': {'kn': 'ಗುರು ಪರಂಪರೆ ಹಾಡುಗಳು', 'mr': 'गुरु परंपरा गीते', 'hi': 'गुरु परंपरा गीत',
+                               'en': 'Guru Parampare Hadugalu'},
+    'Stuti.json': {'kn': 'ಶ್ರೀ ಗುರು ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ', 'mr': 'श्री गुरु शंकरानंद स्वामी स्तुती',
+                   'hi': 'श्री गुरु शंकरानंद स्वामी स्तुति', 'en': 'Sri Guru Shankarananda Swami Stuti'},
+}
+LANGS = ('kn', 'mr', 'hi', 'en')
+FILES = list(BOOKS) + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
+                       'utsava.json', 'seva.json', 'contact.json']
+PAGES = ('parichaya', 'itihasa', 'aashirvachana', 'prastavane', 'munnudi', 'nivedane', 'prakashakara_matu',
+         'lekhakara_parichaya', 'nanna_bagge')
+MEDIA_RE = re.compile(r'^media/[A-Za-z0-9_.-]+\.(png|jpg|jpeg|webp)$')
+TITLE_MAX, LYRICS_MAX, NUDI_MAX = 200, 20000, 2000
+OPEN = 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'
+
+
+def env(name, default=''):
+    return os.environ.get(name, default)
+
+
+def folder():
+    return f'{root()}content/'
+
+
+def path(name):
+    return folder() + name
+
+
+def load(name):
+    data = read_json(path(name), None)
+    if data is None:
+        raise Fail(f'{name} is missing from {folder()} (run the "seed" step first).')
+    return data
+
+
+# ---------- books ----------
+
+def book(name):
+    if name not in BOOKS:
+        raise Fail(f'Unknown book "{name}". Choose one of: {", ".join(BOOKS)}.')
+    return load(name)
+
+
+def number_style(songs):
+    """'1. ' or '1.' – whatever the book already uses."""
+    for s in songs:
+        m = re.match(r'^\d+(\.\s*)$', s.get('songNo', ''))
+        if m:
+            return m.group(1)
+    return '. '
+
+
+def renumber(songs):
+    """Shown numbers follow the order; archived songs get none. IDs never change."""
+    style, n = number_style(songs), 0
+    for s in songs:
+        if s.get('archived'):
+            continue
+        n += 1
+        s['songNo'] = f'{n}{style}'
+
+
+def new_id(items):
+    """One more than any ID ever used in this list (archived ones count, so IDs are never reused)."""
+    used = [int(str(s.get('id', ''))) for s in items if str(s.get('id', '')).isdigit()]
+    return str(max(used, default=0) + 1)
+
+
+def find(items, sid):
+    sid = str(sid).strip()
+    for i, s in enumerate(items):
+        if str(s.get('id', '')) == sid:
+            return i, s
+    raise Fail(f'No item with ID {sid}.')
+
+
+def position(items, raw, default_end=True):
+    """1-based position among the songs shown in the app → index in the full list."""
+    shown = [i for i, s in enumerate(items) if not s.get('archived')]
+    raw = (raw or '').strip()
+    if not raw:
+        return len(items) if default_end else None
+    if not raw.isdigit() or not 1 <= int(raw) <= len(shown) + 1:
+        raise Fail(f'Position must be a number from 1 to {len(shown) + 1}.')
+    p = int(raw)
+    return shown[p - 1] if p <= len(shown) else len(items)
+
+
+def song_fields(existing=None):
+    s = dict(existing or {})
+    title = clean_text(env('TITLE'))
+    lyrics = clean_text(env('LYRICS'))
+    if existing is None or title:
+        if not title:
+            raise Fail('The title is empty.')
+        if len(title) > TITLE_MAX:
+            raise Fail(f'The title is too long ({len(title)} letters, at most {TITLE_MAX}).')
+        s['songTitle'] = title
+    if existing is None or lyrics:
+        if not lyrics:
+            raise Fail('The song text is empty.')
+        if len(lyrics) > LYRICS_MAX:
+            raise Fail(f'The song text is too long ({len(lyrics)} letters, at most {LYRICS_MAX}).')
+        s['songLyrics'] = lyrics
+    for key, var in (('songTitleEng', 'TITLE_ENG'), ('author', 'AUTHOR'), ('authorEng', 'AUTHOR_ENG')):
+        v = env(var, None)
+        if v is not None and (existing is None or v.strip()):
+            s[key] = clean_text(v)
+    fix = env('FIX').strip()
+    if fix:
+        try:
+            f = json.loads(fix)
+        except ValueError:
+            raise Fail('The script corrections are not valid.')
+        out = {}
+        for lang in ('mr', 'hi', 'en'):
+            x = f.get(lang) or {}
+            t, l = clean_text(x.get('songTitle', '')), clean_text(x.get('songLyrics', ''))
+            if t or l:
+                out[lang] = {'songTitle': t, 'songLyrics': l}
+        if out:
+            s['fix'] = out
+        else:
+            s.pop('fix', None)
+    s.setdefault('songTitleEng', '')
+    return s
+
+
+def edited_stamp(s):
+    s['edited'] = now().strftime('%Y-%m-%d')
+    s['editedBy'] = actor()
+
+
+def op_song():
+    name, op = env('FILE').strip(), env('OP')
+    result = {}
+
+    def apply():
+        songs = book(name)
+        if op == 'song-add':
+            s = song_fields()
+            s['id'] = new_id(songs)
+            edited_stamp(s)
+            songs.insert(position(songs, env('POSITION')), s)
+            result.update(id=s['id'], title=s['songTitle'], kind='added')
+            what = f'add "{s["songTitle"]}" (ID {s["id"]})'
+        else:
+            i, s = find(songs, env('ID'))
+            if op == 'song-edit':
+                songs[i] = song_fields(s)
+                edited_stamp(songs[i])
+                result.update(id=s['id'], title=songs[i]['songTitle'], kind='edited')
+                what = f'edit ID {s["id"]}'
+            elif op == 'song-move':
+                songs.pop(i)
+                to = position(songs, env('POSITION'), default_end=False)
+                if to is None:
+                    raise Fail('Give the new position.')
+                songs.insert(to, s)
+                what = f'move ID {s["id"]} to {env("POSITION")}'
+            elif op == 'song-archive':
+                if s.get('archived'):
+                    raise Fail('That song is already removed.')
+                s['archived'] = now().strftime('%Y-%m-%d')
+                what = f'remove ID {s["id"]} (archived)'
+            elif op == 'song-restore':
+                if not s.get('archived'):
+                    raise Fail('That song is not removed.')
+                s.pop('archived')
+                songs.pop(i)
+                songs.insert(position(songs, env('POSITION')), s)
+                what = f'restore ID {s["id"]}'
+            else:
+                raise Fail(f'Unknown action {op}.')
+        renumber(songs)
+        for s in songs:
+            if str(s.get('id')) == result.get('id'):
+                result['number'] = s['songNo'].strip().rstrip('.')
+        write_json(path(name), songs)
+        return what
+
+    desc, _ = save_with_retry(apply, lambda d: f'{name}: {d}', [folder()])
+    publish()
+    if result.get('kind') and notify_choice(result['kind'] == 'added'):
+        notify_song(name, result)
+    finish_ok(f'{BOOKS[name]["kn"]}: {desc}', id=result.get('id', ''))
+
+
+# ---------- Nudimuttugalu (content.json "nudimuttugalu") ----------
+
+def nudi_items(content):
+    items = content.get('nudimuttugalu') or []
+    out = []
+    for i, x in enumerate(items):
+        out.append(x if isinstance(x, dict) else {'id': i + 1, 'text': x})
+    content['nudimuttugalu'] = out
+    return out
+
+
+def op_nudi():
+    op = env('OP')
+    result = {}
+
+    def apply():
+        content = load('content.json')
+        items = nudi_items(content)
+        text = clean_text(env('TEXT'))
+        if op in ('nudi-add', 'nudi-edit') and (op == 'nudi-add' or text):
+            if not text:
+                raise Fail('The Nudimuttu text is empty.')
+            if len(text) > NUDI_MAX:
+                raise Fail(f'The Nudimuttu is too long ({len(text)} letters, at most {NUDI_MAX}).')
+        if op == 'nudi-add':
+            nid = int(new_id(items))
+            x = {'id': nid, 'text': text}
+            fix_nudi(x)
+            items.insert(position(items, env('POSITION')), x)
+            result.update(id=str(nid), title=text.split('\n')[0], kind='added')
+            what = f'add Nudimuttu {nid}'
+        else:
+            i, x = find(items, env('ID'))
+            if op == 'nudi-edit':
+                if text:
+                    x['text'] = text
+                fix_nudi(x)
+                result.update(id=str(x['id']), title=x['text'].split('\n')[0], kind='edited')
+                what = f'edit Nudimuttu {x["id"]}'
+            elif op == 'nudi-move':
+                items.pop(i)
+                to = position(items, env('POSITION'), default_end=False)
+                if to is None:
+                    raise Fail('Give the new position.')
+                items.insert(to, x)
+                what = f'move Nudimuttu {x["id"]}'
+            elif op == 'nudi-archive':
+                x['archived'] = now().strftime('%Y-%m-%d')
+                what = f'remove Nudimuttu {x["id"]} (archived)'
+            elif op == 'nudi-restore':
+                x.pop('archived', None)
+                what = f'restore Nudimuttu {x["id"]}'
+            else:
+                raise Fail(f'Unknown action {op}.')
+        write_json(path('content.json'), content)
+        return what
+
+    desc, _ = save_with_retry(apply, lambda d: f'Nudimuttugalu: {d}', [folder()])
+    publish()
+    if result.get('kind') and notify_choice(result['kind'] == 'added'):
+        notify_song('nudimuttu', result)
+    finish_ok(f'ನುಡಿಮುತ್ತುಗಳು: {desc}', id=result.get('id', ''))
+
+
+def fix_nudi(x):
+    fix = env('FIX').strip()
+    if not fix:
+        return
+    try:
+        f = json.loads(fix)
+    except ValueError:
+        raise Fail('The script corrections are not valid.')
+    out = {l: clean_text(f.get(l, '')) for l in ('mr', 'hi', 'en') if clean_text(f.get(l, ''))}
+    if out:
+        x['fix'] = out
+    else:
+        x.pop('fix', None)
+
+
+# ---------- pages ----------
+
+def op_page():
+    key, lang = env('PAGE').strip(), env('LANG', 'kn').strip()
+    if key not in PAGES:
+        raise Fail(f'Unknown page "{key}".')
+    if lang not in LANGS:
+        raise Fail('Language must be kn, mr, hi or en.')
+    try:
+        page = json.loads(env('DATA'))
+    except ValueError:
+        raise Fail('The page is not valid.')
+    title = clean_text(page.get('title', ''))
+    blocks = page.get('blocks')
+    if not title or not isinstance(blocks, list) or not blocks:
+        raise Fail('The page needs a title and some text.')
+    clean = []
+    for b in blocks:
+        t = b.get('type')
+        if t in ('text', 'heading'):
+            txt = clean_text(b.get('text', ''))
+            if txt:
+                nb = {'type': t, 'text': txt}
+                for k in ('align', 'bold', 'verse'):
+                    if b.get(k):
+                        nb[k] = b[k]
+                clean.append(nb)
+        elif t == 'image':
+            img = str(b.get('image', ''))
+            if img.startswith('media/') and not MEDIA_RE.match(img):
+                raise Fail(f'Picture name not allowed: {img}')
+            clean.append({'type': 'image', 'image': img})
+        elif t in ('banner', 'signature'):
+            clean.append(b)
+    name = 'content.json' if lang == 'kn' else f'i18n/{lang}/content.json'
+
+    def apply():
+        content = load(name)
+        content.setdefault('pages', {})[key] = {**content['pages'].get(key, {}), 'title': title, 'blocks': clean}
+        write_json(path(name), content)
+        return f'page {key} ({lang})'
+
+    desc, _ = save_with_retry(apply, lambda d: f'Pages: {d}', [folder()])
+    publish()
+    finish_ok(f'Saved: {desc}')
+
+
+# ---------- whole small files: utsava.json, seva.json, contact.json ----------
+
+def check_file(name, data):
+    if name == 'seva.json':
+        sevas = [s for s in data.get('sevas', []) if not s.get('archived')]
+        if not sevas:
+            raise Fail('At least one seva is needed.')
+        for s in sevas:
+            names = s.get('name') or {}
+            missing = [l for l in LANGS if not str(names.get(l, '')).strip()]
+            if missing:
+                raise Fail(f'Seva "{names.get("kn", "?")}" needs its name in all 4 languages (missing: {", ".join(missing)}).')
+            if not isinstance(s.get('amount'), int) or s['amount'] <= 0:
+                raise Fail(f'Seva "{names.get("kn")}" needs an amount.')
+        upi = data.get('upi', {})
+        if not re.match(r'^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$', upi.get('id', '')):
+            raise Fail('The UPI ID is not valid.')
+        if not upi.get('qrUri', '').startswith('upi://pay?'):
+            raise Fail('The QR link must start with upi://pay?')
+        bank = data.get('bank', {})
+        if not re.match(r'^\d{6,20}$', str(bank.get('accNo', '')).replace(' ', '')):
+            raise Fail('The account number is not valid.')
+        if not re.match(r'^[A-Z]{4}0[A-Z0-9]{6}$', str(bank.get('ifsc', '')).upper()):
+            raise Fail('The IFSC code is not valid.')
+    elif name == 'contact.json':
+        for k in ('name', 'place'):
+            missing = [l for l in LANGS if not str((data.get(k) or {}).get(l, '')).strip()]
+            if missing:
+                raise Fail(f'"{k}" is needed in all 4 languages (missing: {", ".join(missing)}).')
+        for s in data.get('social', []):
+            if not str(s.get('url', '')).startswith('https://'):
+                raise Fail('Every social link must start with https://')
+    elif name == 'utsava.json':
+        if not isinstance(data.get('festivals'), list) or not data['festivals']:
+            raise Fail('No festivals.')
+        for f in data['festivals']:
+            if not f.get('id'):
+                raise Fail('Every festival needs an id.')
+            cover = f.get('cover', '')
+            if cover and not MEDIA_RE.match(cover):
+                raise Fail(f'Cover picture name not allowed: {cover}')
+    else:
+        raise Fail(f'{name} can not be changed with this form.')
+
+
+def bank_changed(old, new):
+    keys = lambda d: (d.get('upi', {}).get('id'), d.get('upi', {}).get('qrUri'), d.get('upi', {}).get('qrImage'),
+                      d.get('bank', {}).get('accNo'), d.get('bank', {}).get('ifsc'), d.get('bank', {}).get('accName'))
+    return keys(old) != keys(new)
+
+
+def op_file():
+    name = env('FILE').strip()
+    try:
+        data = json.loads(env('DATA'))
+    except ValueError:
+        raise Fail('The form data is not valid.')
+    check_file(name, data)
+
+    def apply():
+        old = read_json(path(name), {})
+        if name == 'seva.json':
+            data['changed'] = now().strftime('%Y-%m-%d') if bank_changed(old, data) else old.get('changed', '')
+        data['version'] = int(old.get('version', 0)) + 1
+        write_json(path(name), data)
+        return name
+
+    desc, _ = save_with_retry(apply, lambda d: f'{d} updated', [folder()])
+    publish()
+    finish_ok(f'Saved: {desc}')
+
+
+# ---------- publishing ----------
+
+def published_copy(name, data):
+    """What the app gets: archived items left out, only the fields it reads."""
+    if name in BOOKS:
+        keep = ('id', 'songNo', 'songTitle', 'songTitleEng', 'songLyrics', 'author', 'authorEng', 'fix')
+        return [{k: s[k] for k in keep if k in s} for s in data if not s.get('archived')]
+    if name == 'content.json':
+        data = dict(data)
+        data['nudimuttugalu'] = [{k: v for k, v in x.items() if k in ('id', 'text', 'fix')}
+                                 if isinstance(x, dict) else x
+                                 for x in data.get('nudimuttugalu', [])
+                                 if not (isinstance(x, dict) and x.get('archived'))]
+        return data
+    if name == 'seva.json':
+        return {**data, 'sevas': [s for s in data.get('sevas', []) if not s.get('archived')]}
+    if name == 'contact.json':
+        return {**data, 'social': [s for s in data.get('social', []) if not s.get('archived')]}
+    if name == 'utsava.json':
+        return {**data, 'festivals': [f for f in data.get('festivals', []) if not f.get('archived')]}
+    return data
+
+
+def build_tree(out):
+    """Writes the files for this target into out/; returns {name: sha256}."""
+    files = {}
+    for name in FILES:
+        data = read_json(path(name), None)
+        if data is None:
+            continue
+        raw = (json.dumps(published_copy(name, data), ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
+        files[name] = raw
+    media = folder() + 'media'
+    if os.path.isdir(media):
+        for f in sorted(os.listdir(media)):
+            n = f'media/{f}'
+            if MEDIA_RE.match(n):
+                files[n] = open(os.path.join(media, f), 'rb').read()
+    hashes = {}
+    for name, raw in files.items():
+        p = os.path.join(out, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'wb') as f:
+            f.write(raw)
+        hashes[name] = hashlib.sha256(raw).hexdigest()
+    return hashes
+
+
+def feed_copy():
+    """The 🔔 feed, for phones that can't reach Firestore (the app reads it from manifest.json)."""
+    try:
+        import announcements
+        import feed
+        return {'announcements': announcements.live_feed(), 'photos': feed.photo_items(now())}
+    except Exception as e:
+        print('Feed copy skipped:', e)
+        return {}
+
+
+def copy_site(dest):
+    """Festival photos, thumbnails, their index and announcement pictures (shared by live and test)."""
+    for d in ('photos', 'thumbs'):
+        if os.path.isdir(d):
+            shutil.copytree(d, os.path.join(dest, d), dirs_exist_ok=True)
+    if os.path.exists('index.json'):
+        shutil.copy('index.json', os.path.join(dest, 'index.json'))
+    if os.path.isdir('announcements'):
+        os.makedirs(os.path.join(dest, 'announcements'), exist_ok=True)
+        for f in os.listdir('announcements'):
+            if f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')):
+                shutil.copy(os.path.join('announcements', f), os.path.join(dest, 'announcements', f))
+
+
+def publish():
+    """Copies the content for this target to the published repository and tells the app."""
+    token = env('PUBLISH_TOKEN').strip()
+    if not token:
+        raise Fail('Saved, but not published: the secret PUBLISH_TOKEN is not set.')
+    for attempt in range(4):
+        manifest = _publish_once(token)
+        if manifest:
+            break
+        say('Someone else published at the same moment; trying again.')
+        time.sleep(3 + attempt * 4)
+    else:
+        raise Fail('Saved, but not published: the published repository kept changing. Run "Publish again".')
+    t = target()
+    if firebase(required=False):
+        write_versioned('feed/test' if t == 'test' else 'feed/main', {'content': manifest}, 'contentSeq', ms(now()))
+        say('The app has been told (Firestore).')
+    else:
+        say('No Firebase key: phones will find the new content through the backup copy within a day.')
+    return manifest
+
+
+def _publish_once(token):
+    """One try. Returns the manifest, or None when another publish moved the repository first."""
+    t = target()
+    work = tempfile.mkdtemp()
+    repo = os.path.join(work, 'pub')
+    url = env('PUBLISHED_URL') or f'https://x-access-token:{token}@github.com/{PUBLISHED}.git'
+    if subprocess.run(['git', 'clone', '-q', '--depth=1', url, repo], capture_output=True).returncode != 0:
+        raise Fail(f'Saved, but not published: could not open {PUBLISHED} (does it exist, and may the key write to it?).')
+    seen = subprocess.run(['git', '-C', repo, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    staging = os.path.join(work, 'files')
+    hashes = build_tree(staging)
+    rev = hashlib.sha256('\n'.join(f'{k}:{v}' for k, v in sorted(hashes.items())).encode()).hexdigest()[:12]
+    # Keep this rev and the one before (phones half-way through a download), drop older ones.
+    tdir = os.path.join(repo, t)
+    old = read_json(os.path.join(tdir, 'manifest.json'), {})
+    keep = {rev, old.get('rev', '')}
+    if os.path.isdir(tdir):
+        for d in os.listdir(tdir):
+            if os.path.isdir(os.path.join(tdir, d)) and d not in keep:
+                shutil.rmtree(os.path.join(tdir, d))
+    shutil.copytree(staging, os.path.join(tdir, rev), dirs_exist_ok=True)
+    site = os.path.join(repo, 'site')
+    copy_site(site)
+    base = f'{t}/{{rev}}/'
+    manifest = {
+        'rev': rev,
+        'bases': [f'https://cdn.jsdelivr.net/gh/{PUBLISHED}@main/{base}',
+                  f'https://raw.githubusercontent.com/{PUBLISHED}/main/{base}'],
+        'photos': f'https://raw.githubusercontent.com/{PUBLISHED}/main/site/',
+        'files': hashes,
+    }
+    write_json(os.path.join(tdir, 'manifest.json'), {**manifest, 'feed': feed_copy(), 'at': ms(now())})
+    with open(os.path.join(repo, 'README.md'), 'w', encoding='utf-8') as f:
+        f.write('# Published app content\n\nWritten by the forms of the content repository. Do not edit by hand.\n')
+    # One fresh commit each time, so this repository never grows.
+    g = lambda *a: subprocess.run(['git', '-C', repo, *a], capture_output=True, text=True)
+    g('checkout', '-q', '--orphan', 'fresh')
+    g('add', '-A')
+    who = actor()
+    g('-c', f'user.name={who}', '-c', f'user.email={who}@users.noreply.github.com', 'commit', '-q', '-m',
+      f'Publish {t} {rev}')
+    lease = f'--force-with-lease=main:{seen}' if seen else '--force'
+    p = g('push', '-q', lease, 'origin', 'fresh:main')
+    shutil.rmtree(work, ignore_errors=True)
+    if p.returncode != 0:
+        if 'stale info' in p.stderr or 'rejected' in p.stderr:
+            return None
+        raise Fail(f'Saved, but not published: {p.stderr.strip()[:200]}')
+    say(f'Published {len(hashes)} files ({t}, version {rev}).')
+    return manifest
+
+
+# ---------- notifications ----------
+
+def notify_choice(default):
+    v = env('NOTIFY').strip().lower()
+    if not v:
+        return default
+    return v in ('true', 'yes', '1', 'on')
+
+
+HEAD = {
+    'added': {'kn': '🆕 {book}: ಹೊಸ ಹಾಡು', 'mr': '🆕 {book}: नवीन गीत', 'hi': '🆕 {book}: नया गीत', 'en': '🆕 New in {book}'},
+    'edited': {'kn': '✎ {book}: ತಿದ್ದಲಾಗಿದೆ', 'mr': '✎ {book}: दुरुस्ती', 'hi': '✎ {book}: सुधार', 'en': '✎ Corrected in {book}'},
+}
+NUDI = {'kn': 'ನುಡಿಮುತ್ತುಗಳು', 'mr': 'नुडिमुत्तुगळु', 'hi': 'नुडिमुत्तुगळु', 'en': 'Nudimuttugalu'}
+
+
+def notify_song(name, r):
+    """One notification per app language; a tap opens that song (or Nudimuttu)."""
+    session = firebase(required=False)
+    if not session:
+        say('No Firebase key: no notification sent.')
+        return
+    pid, s = session
+    channel = 'test' if target() == 'test' else 'all'
+    for lang in LANGS:
+        bookname = NUDI[lang] if name == 'nudimuttu' else BOOKS[name][lang]
+        title = HEAD[r['kind']][lang].format(book=bookname)
+        body = (f"{r.get('number', r['id'])} · " if name != 'nudimuttu' else f"{r['id']} · ") + r.get('title', '')
+        msg = {
+            'condition': f"'{channel}' in topics && 'lang_{lang}' in topics",
+            'notification': {'title': title, 'body': body[:300]},
+            'data': {'type': 'song', 'file': name, 'id': str(r['id']), 'kind': r['kind']},
+            'android': {'priority': 'high',
+                        'notification': {'channel_id': 'announcements', 'tag': f'song-{name}-{r["id"]}',
+                                         'click_action': OPEN}},
+        }
+        resp = s.post(f'https://fcm.googleapis.com/v1/projects/{pid}/messages:send', json={'message': msg}, timeout=30)
+        print('Notification', lang, resp.status_code, resp.text[:200])
+    say('Notification sent.')
+
+
+# ---------- seed and check ----------
+
+def seed(src):
+    """One time: copies the app's built-in content (assets folder) into content/ and test/content/,
+    giving every song and Nudimuttu its permanent ID (= its number today)."""
+    for dest in ('content/', 'test/content/'):
+        for name in FILES:
+            s = os.path.join(src, name)
+            if not os.path.exists(s):
+                continue
+            data = json.load(open(s, encoding='utf-8'))
+            if name in BOOKS:
+                for x in data:
+                    x.setdefault('id', re.sub(r'\D', '', x.get('songNo', '')))
+            if name == 'content.json':
+                nudi_items(data)
+            write_json(dest + name, data)
+        os.makedirs(dest + 'media', exist_ok=True)
+        open(dest + 'media/.keep', 'w').close()
+
+
+def check():
+    """Every file loads and the rules hold (also run by the tests)."""
+    for name in FILES:
+        data = read_json(path(name), None)
+        if data is None:
+            raise Fail(f'{name} missing')
+        if name in BOOKS:
+            ids = [str(s.get('id', '')) for s in data]
+            if len(set(ids)) != len(ids) or not all(ids):
+                raise Fail(f'{name}: IDs missing or repeated')
+        if name in ('seva.json', 'contact.json', 'utsava.json'):
+            check_file(name, data)
+    say('Content is valid.')
+
+
+OPS = {'song-add': op_song, 'song-edit': op_song, 'song-move': op_song, 'song-archive': op_song,
+       'song-restore': op_song, 'nudi-add': op_nudi, 'nudi-edit': op_nudi, 'nudi-move': op_nudi,
+       'nudi-archive': op_nudi, 'nudi-restore': op_nudi, 'page-set': op_page, 'file-set': op_file}
+
+
+def main():
+    op = sys.argv[1] if len(sys.argv) > 1 else env('ACTION').strip()
+    # The dashboard sends one JSON "payload" ({"file": .., "id": .., "title": .., …}); each key becomes FILE, ID, ….
+    payload = env('PAYLOAD').strip()
+    if payload:
+        try:
+            for k, v in json.loads(payload).items():
+                if re.fullmatch(r'[a-z_]+', k):
+                    os.environ[k.upper()] = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+        except ValueError:
+            raise Fail('The form data is not valid.')
+    os.environ['OP'] = op
+    if op == 'seed':
+        seed(sys.argv[2])
+    elif op == 'check':
+        check()
+    elif op == 'publish':
+        publish()
+        finish_ok(f'Published ({target()})')
+    elif op == 'publish-quiet':
+        # After photos or announcement pictures change: refresh the published copy, never fail the caller.
+        if not env('PUBLISH_TOKEN').strip() or not os.path.isdir(folder()):
+            print('Not published (no PUBLISH_TOKEN or no content yet).')
+            return
+        try:
+            publish()
+        except Fail as e:
+            print('Not published:', e)
+    elif op in OPS:
+        OPS[op]()
+    else:
+        raise Fail(__doc__)
+
+
+if __name__ == '__main__':
+    run(main)

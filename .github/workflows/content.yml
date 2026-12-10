@@ -1,0 +1,70 @@
+# Changes the app's content: books, Nudimuttugalu, pages, festivals, seva / bank / UPI, contact.
+# Started by the admin dashboard (it fills "payload"); every change is checked, saved here,
+# published to shankaranandamrutam-published and announced to the app. See tools/content.py.
+name: "Content: Save"
+run-name: "Content: ${{ inputs.action }} (${{ inputs.target }})${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'What to do'
+        type: choice
+        options: [song-add, song-edit, song-move, song-archive, song-restore,
+                  nudi-add, nudi-edit, nudi-move, nudi-archive, nudi-restore,
+                  page-set, file-set, publish]
+      payload:
+        description: 'The form data (filled by the dashboard)'
+        required: false
+        default: ''
+      notify:
+        description: 'Send a notification? (blank: yes for new songs, no for edits)'
+        required: false
+        default: ''
+      target:
+        description: 'Where: live (devotees) or test (only the test copy of the app)'
+        type: choice
+        options: [live, test]
+        default: test
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+# One change at a time, so two saves never publish over each other.
+concurrency:
+  group: content
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: Save and publish
+        id: act
+        env:
+          ACTION: ${{ inputs.action }}
+          PAYLOAD: ${{ inputs.payload }}
+          NOTIFY: ${{ inputs.notify }}
+          TARGET: ${{ inputs.target || 'test' }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/content.py
+      # The dashboard reads the result from this file's name (✓ done / ✗ failed and why).
+      - if: always() && steps.act.outputs.result_name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.act.outputs.result_name }}
+          path: result/result.json
+          retention-days: 3

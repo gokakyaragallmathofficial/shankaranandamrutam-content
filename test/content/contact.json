@@ -1,0 +1,67 @@
+{
+ "version": 1,
+ "phone": "+91 99806 13267",
+ "email": "gokakyaragallmathofficial@gmail.com",
+ "maps": "https://maps.app.goo.gl/HgScWB8pUpKyV5EH8",
+ "whatsapp": "https://whatsapp.com/channel/0029VajHz254SpkBbwtRCw28",
+ "name": {
+  "kn": "ಶ್ರೀ ಸದ್ಗುರು ಯರಗಲ್ಲ ಸ್ವಾಮಿ ಸಂಸ್ಥಾನ ಮಠ",
+  "mr": "श्री सद्गुरु यरगल्ल स्वामी संस्थान मठ",
+  "hi": "श्री सद्गुरु यरगल्ल स्वामी संस्थान मठ",
+  "en": "Sri Sadguru Yaragalla Swami Samsthan Math"
+ },
+ "place": {
+  "kn": "ಮಹಾಲಿಂಗಧಾಮ, ಗೋಕಾಕ ಫಾಲ್ಸ",
+  "mr": "महालिंगधाम, गोकाक फॉल्स",
+  "hi": "महालिंगधाम, गोकाक फॉल्स",
+  "en": "Mahalingadham, Gokak Falls"
+ },
+ "placeShort": {
+  "kn": "ಗೋಕಾಕ ಫಾಲ್ಸ",
+  "mr": "गोकाक फॉल्स",
+  "hi": "गोकाक फॉल्स",
+  "en": "Gokak Falls"
+ },
+ "social": [
+  {
+   "type": "youtube",
+   "label": {
+    "kn": "ಯೂಟ್ಯೂಬ್",
+    "mr": "यूट्यूब",
+    "hi": "यूट्यूब",
+    "en": "YouTube"
+   },
+   "url": "https://www.youtube.com/@gokak_yaragall_math_official"
+  },
+  {
+   "type": "instagram",
+   "label": {
+    "kn": "ಇನ್‌ಸ್ಟಾಗ್ರಾಮ್",
+    "mr": "इन्स्टाग्राम",
+    "hi": "इंस्टाग्राम",
+    "en": "Instagram"
+   },
+   "url": "https://www.instagram.com/gokak_yaragall_math_official"
+  },
+  {
+   "type": "facebook",
+   "label": {
+    "kn": "ಫೇಸ್‌ಬುಕ್",
+    "mr": "फेसबुक",
+    "hi": "फेसबुक",
+    "en": "Facebook"
+   },
+   "url": "https://www.facebook.com/abhinandan.yaragallmath"
+  },
+  {
+   "type": "facebook_page",
+   "label": {
+    "kn": "ಫೇಸ್‌ಬುಕ್ ಪುಟ",
+    "mr": "फेसबुक पेज",
+    "hi": "फेसबुक पेज",
+    "en": "Facebook page"
+   },
+   "url": "https://www.facebook.com/share/1EAGtmsRi9/"
+  }
+ ]
+}

@@ -190,8 +190,21 @@ def live_feed(at=None):
     return items
 
 
+def refresh_published():
+    """v9.21: the app loads pictures from the published repository; copy them there first
+    (only when that repository is set up; never stops the announcement)."""
+    if not os.environ.get('PUBLISH_TOKEN', '').strip() or not os.path.isdir(f'{root()}content'):
+        return
+    try:
+        import content
+        content.publish()
+    except Exception as e:
+        print('Published copy not refreshed:', e)
+
+
 def publish_feed():
     """Rewrites the app's feed from the newest saved announcements."""
+    refresh_published()
     items = live_feed()
     size = len(json.dumps(items, ensure_ascii=False).encode('utf-8'))
     if size > FEED_MAX_BYTES:

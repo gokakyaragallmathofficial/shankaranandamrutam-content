@@ -1,0 +1,163 @@
+{
+ "version": 1,
+ "sevas": [
+  {
+   "id": "panchamruta",
+   "icon": "🥛",
+   "name": {
+    "kn": "ಪಂಚಾಮೃತ ಅಭಿಷೇಕ",
+    "mr": "पंचामृत अभिषेक",
+    "hi": "पंचामृत अभिषेक",
+    "en": "Panchamruta Abhisheka"
+   },
+   "note": "Panchamruta Abhisheka",
+   "amount": 251
+  },
+  {
+   "id": "rudrabhisheka",
+   "icon": "🔱",
+   "name": {
+    "kn": "ರುದ್ರಾಭಿಷೇಕ",
+    "mr": "रुद्राभिषेक",
+    "hi": "रुद्राभिषेक",
+    "en": "Rudrabhisheka"
+   },
+   "note": "Rudrabhisheka",
+   "amount": 501
+  },
+  {
+   "id": "ekadasha_rudra",
+   "icon": "🕉️",
+   "name": {
+    "kn": "ಏಕಾದಶ ರುದ್ರ",
+    "mr": "एकादश रुद्र",
+    "hi": "एकादश रुद्र",
+    "en": "Ekadasha Rudra"
+   },
+   "note": "Ekadasha Rudra",
+   "amount": 2001
+  },
+  {
+   "id": "srisukta",
+   "icon": "🌸",
+   "name": {
+    "kn": "ಶ್ರೀ ಸೂಕ್ತ ಕ್ಷೀರಾಭಿಷೇಕ",
+    "mr": "श्रीसूक्त क्षीराभिषेक",
+    "hi": "श्रीसूक्त क्षीराभिषेक",
+    "en": "Sri Sukta Ksheerabhisheka"
+   },
+   "note": "Sri Sukta Ksheerabhisheka",
+   "amount": 251
+  },
+  {
+   "id": "vibhuti",
+   "icon": "⚪",
+   "name": {
+    "kn": "ವಿಭೂತಿ ಅಭಿಷೇಕ",
+    "mr": "विभूती अभिषेक",
+    "hi": "विभूति अभिषेक",
+    "en": "Vibhuti Abhisheka"
+   },
+   "note": "Vibhuti Abhisheka",
+   "amount": 101
+  },
+  {
+   "id": "sarvalankara",
+   "icon": "💐",
+   "name": {
+    "kn": "ಸರ್ವಾಲಂಕಾರ ಸೇವಾ",
+    "mr": "सर्वालंकार सेवा",
+    "hi": "सर्वालंकार सेवा",
+    "en": "Sarvalankara Seva"
+   },
+   "note": "Sarvalankara Seva",
+   "amount": 1001
+  },
+  {
+   "id": "annadana",
+   "icon": "🍛",
+   "name": {
+    "kn": "ಅನ್ನದಾನ ಸೇವಾ",
+    "mr": "अन्नदान सेवा",
+    "hi": "अन्नदान सेवा",
+    "en": "Annadana Seva"
+   },
+   "note": "Annadana Seva",
+   "amount": 10001
+  },
+  {
+   "id": "deepa",
+   "icon": "🪔",
+   "name": {
+    "kn": "ವರ್ಷದ ದೀಪ ಸೇವಾ",
+    "mr": "वर्षभर दीप सेवा",
+    "hi": "वार्षिक दीप सेवा",
+    "en": "Year-long Deepa Seva"
+   },
+   "note": "Varshada Deepa Seva",
+   "amount": 1001
+  },
+  {
+   "id": "anna_muhurta",
+   "icon": "🍚",
+   "name": {
+    "kn": "ಅನ್ನ ಮುಹೂರ್ತ",
+    "mr": "अन्नप्राशन (अन्न मुहूर्त)",
+    "hi": "अन्नप्राशन (अन्न मुहूर्त)",
+    "en": "Anna Muhurta (first feeding)"
+   },
+   "note": "Anna Muhurta",
+   "amount": 501
+  },
+  {
+   "id": "aksharabhyasa",
+   "icon": "✍️",
+   "name": {
+    "kn": "ಅಕ್ಷರಾಭ್ಯಾಸ",
+    "mr": "अक्षराभ्यास",
+    "hi": "अक्षराभ्यास",
+    "en": "Aksharabhyasa (start of learning)"
+   },
+   "note": "Aksharabhyasa",
+   "amount": 501
+  }
+ ],
+ "donate": {
+  "amounts": [
+   101,
+   251,
+   501,
+   1001,
+   2001
+  ],
+  "default": 501
+ },
+ "upi": {
+  "id": "gokakmath@uboi",
+  "payee": "SRI SADAGURU SHANKARANAND SWAMIJI Y M C S S TRUST",
+  "qrUri": "upi://pay?appid=com.infra.uboinpci&pa=gokakmath@uboi&pn=SRI%20SADAGURU%20SHANKARANAND%20SWAMIJI%20Y%20M%20C%20S%20S%20TRUST&tn=&am=&cu=INR&sign=TUVVQ0lRRGpmemw4Z0FkQVItdDA0dkNYOEZyRnJwbUxva2E3ZWs2WUhIWU14d2lSeFFJZ1IySm9QNHpnTkxZcld2c1NWc3NDc0lpNVlHSDlRcmM1NVdsSUhJampaSE0=",
+  "qrImage": "",
+  "name": {
+   "kn": "SRI SADAGURU SHANKARANAND SWAMI",
+   "mr": "SRI SADAGURU SHANKARANAND SWAMI",
+   "hi": "SRI SADAGURU SHANKARANAND SWAMI",
+   "en": "SRI SADAGURU SHANKARANAND SWAMI"
+  }
+ },
+ "bank": {
+  "accName": "Sri Sadaguru Shankaranand Swamiji YMCSS Trust",
+  "accNameShow": {
+   "kn": "Sri Sadaguru Shankaranand Swamiji YMCSS Trust",
+   "mr": "Sri Sadaguru Shankaranand Swamiji YMCSS Trust",
+   "hi": "Sri Sadaguru Shankaranand Swamiji YMCSS Trust",
+   "en": "Sri Sadaguru Shankaranand Swamiji YMCSS Trust"
+  },
+  "accNo": "374901010035081",
+  "ifsc": "UBIN0537497",
+  "reg80g": "ABCTS3725PF20241",
+  "csr": "CSR00080652",
+  "darpan": "KA/2024/0461656",
+  "trust": "CD NO GKK D 1055"
+ },
+ "changed": ""
+}
