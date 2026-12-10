@@ -129,6 +129,29 @@ class ContentForms(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue(self.book('seva.json')['changed'])      # bank change → app shows a note
 
+    def test_sankalpa_rules(self):
+        plan = self.book('sankalpa.json')
+        bad = json.loads(json.dumps(plan))
+        bad['days'][2]['from'] = 18                          # leaves out chapter 17
+        r = self.run_op('file-set', FILE='sankalpa.json', DATA=json.dumps(bad))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('leaves out chapter 17', r.stdout + r.stderr)
+        bad = json.loads(json.dumps(plan))
+        bad['days'][0]['note'] = {'kn': 'ಓದಿ', 'mr': '', 'hi': '', 'en': ''}   # one language only
+        self.assertNotEqual(self.run_op('file-set', FILE='sankalpa.json', DATA=json.dumps(bad)).returncode, 0)
+        bad = json.loads(json.dumps(plan))
+        bad['days'][6]['to'] = 50
+        self.assertNotEqual(self.run_op('file-set', FILE='sankalpa.json', DATA=json.dumps(bad)).returncode, 0)
+        good = json.loads(json.dumps(plan))
+        good['days'][0]['to'], good['days'][1]['from'] = 9, 10
+        good['days'][0]['note'] = {'kn': 'ಕ', 'mr': 'म', 'hi': 'ह', 'en': 'e'}
+        r = self.run_op('file-set', FILE='sankalpa.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d, m = self.published()
+        self.assertIn('sankalpa.json', m['files'])
+        pub = json.load(open(os.path.join(d, 'test', m['rev'], 'sankalpa.json'), encoding='utf-8'))
+        self.assertEqual(pub['days'][1]['from'], 10)
+
 
 if __name__ == '__main__':
     unittest.main()

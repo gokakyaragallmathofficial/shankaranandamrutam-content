@@ -5,7 +5,7 @@
    Loaded before app.js; everything here runs only after app.js has loaded. */
 'use strict';
 
-const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'pages'];
+const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'sankalpa', 'pages'];
 const LANGS4 = [['kn', 'ಕನ್ನಡ'], ['mr', 'मराठी'], ['hi', 'हिन्दी'], ['en', 'English']];
 const BOOKS = [
   ['KavyaLahari.json', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
@@ -65,7 +65,7 @@ async function contentShow(page, force) {
   if (!force && host.dataset.loaded === S.target) return;
   host.innerHTML = '<div class="empty">Loading…</div>';
   try {
-    await ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, pages: drawPages })[page](force);
+    await ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, pages: drawPages })[page](force);
     host.dataset.loaded = S.target;
   } catch (e) {
     if (e instanceof KeyProblem) throw e;
@@ -654,6 +654,112 @@ const SOCIAL_TYPES = {
   x: { icon: '𝕏', en: 'X (Twitter)', now: false, label: { kn: 'ಎಕ್ಸ್', mr: 'एक्स', hi: 'एक्स', en: 'X' } },
   website: { icon: '🌐', en: 'Website / other link', now: false, label: { kn: 'ವೆಬ್‌ಸೈಟ್', mr: 'वेबसाइट', hi: 'वेबसाइट', en: 'Website' } },
 };
+
+// ---------------- Parayana sankalpa (7 days) ----------------
+
+/** Same rules as tools/content.py check_sankalpa: the 7 days read chapters 1..N once each, in order. */
+function sankalpaProblem(d) {
+  let expect = 1;
+  for (let i = 0; i < 7; i++) {
+    const x = d.days[i], n = i + 1;
+    if (!Number.isInteger(x.from) || !Number.isInteger(x.to)) return `Day ${n}: give both chapters (from and to).`;
+    if (x.from !== expect) {
+      return x.from < expect ? `Day ${n} starts at ${x.from}: it repeats chapters. It should start at ${expect}.`
+        : `Day ${n} starts at ${x.from}: it leaves out chapter ${expect}${x.from - 1 > expect ? '–' + (x.from - 1) : ''}. It should start at ${expect}.`;
+    }
+    if (x.to < x.from) return `Day ${n}: "to" (${x.to}) is before "from" (${x.from}).`;
+    expect = x.to + 1;
+    const filled = LANGS4.filter(([l]) => (x.note?.[l] || '').trim());
+    if (filled.length && filled.length !== 4) return `Day ${n}: the note is needed in all 4 languages, or leave all 4 empty (missing: ${missing4(x.note).join(', ')}).`;
+  }
+  if (expect - 1 !== d.chapters) return `Day 7 must end at chapter ${d.chapters} (now it ends at ${expect - 1}).`;
+  return '';
+}
+
+/** Even split of n chapters over 7 days: the first days get the extra chapter. */
+function sankalpaSplit(n) {
+  const out = []; let a = 1;
+  for (let i = 0; i < 7; i++) { const c = Math.floor(n / 7) + (i < n % 7 ? 1 : 0); out.push([a, a + c - 1]); a += c; }
+  return out;
+}
+
+async function drawSankalpa(force) {
+  const s = await cload('sankalpa.json', force);
+  const host = $('#sankalpa .ccontent');
+  const rows = s.days.map((x, i) => `<tr><td>Day ${i + 1}</td><td>${x.from}–${x.to}</td><td>${x.to - x.from + 1}</td>
+      <td class="soft">${x.note?.kn ? esc(x.note.kn) : '—'}</td></tr>`).join('');
+  const bad = sankalpaProblem(s);
+  host.innerHTML = `<div class="card"><div class="body">
+      <h4>📿 ${esc(s.button?.kn || '')} <span class="badge" style="background:${s.enabled ? 'var(--saffron)' : '#9E9E9E'}">${s.enabled ? 'On in the app' : 'Off'}</span></h4>
+      <div class="meta"><span>${s.chapters} chapters in 7 days</span><span>⏰ Default reminder ${esc(s.reminder)}</span><span>Version ${s.version || 1}</span></div>
+      ${bad ? `<div class="banner bad">${esc(bad)}</div>` : ''}
+      <table class="sktable"><thead><tr><th>Day</th><th>Chapters</th><th>Count</th><th>Note (ಕನ್ನಡ)</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="hint">Devotees who already started a sankalpa keep the plan they started with. A change here applies to sankalpas started after it.</p>
+    </div><div class="actions"><button class="primary" id="skEdit">Edit</button></div></div>`;
+  $('#skEdit').onclick = () => sankalpaForm(s);
+}
+
+function sankalpaForm(s) {
+  const dayRow = (x, i) => `<div class="skrow" data-i="${i}">
+      <div class="skline"><b>Day ${i + 1}</b>
+        <label>From<input type="number" name="from${i}" min="1" max="${s.chapters}" value="${x.from}"></label>
+        <label>To<input type="number" name="to${i}" min="1" max="${s.chapters}" value="${x.to}"></label>
+        <span class="skcount"></span>
+        <button type="button" class="sknote">${LANGS4.some(([l]) => x.note?.[l]) ? '✎ Note' : '＋ Note'}</button></div>
+      <div class="sknotebox" ${LANGS4.some(([l]) => x.note?.[l]) ? '' : 'hidden'}>${four(`note${i}`, `Day ${i + 1} note (optional: fill all 4 languages, or leave all 4 empty)`, x.note)}</div></div>`;
+  const f = dialog(`<h2>📿 Parayana sankalpa${testTag()}</h2>
+    <label class="check"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''}> Show the 7-day sankalpa in the app</label>
+    <div class="two"><label>Default reminder time<input type="time" name="reminder" value="${esc(s.reminder || '06:00')}"></label>
+      <label>Chapters in Gurucharitamruta<input type="number" name="chapters" value="${s.chapters}" min="7" max="500"></label></div>
+    <fieldset class="four" style="grid-template-columns:1fr"><legend>Chapters for each day <span class="hint">(every chapter once, in order, no gaps)</span></legend>
+      ${s.days.map(dayRow).join('')}
+      <div class="skfoot"><span id="skCheck"></span><button type="button" id="skSplit">⚖ Split evenly for me</button></div></fieldset>
+    ${four('button', 'Button name in the app', s.button)}
+    ${four('done', 'Message when the 7 days are complete', s.done, true)}`,
+  f => {
+    const d = read();
+    const bad = sankalpaProblem(d);
+    if (bad) return bad;
+    for (const [k, label] of [['button', 'Button name'], ['done', 'Finish message']]) {
+      const m = missing4(d[k]); if (m.length) return `${label} missing in: ${m.join(', ')}.`;
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.reminder)) return 'Choose the reminder time.';
+    if (JSON.stringify(d) === JSON.stringify(s)) return 'Nothing has changed.';
+    guard(() => saveFile('sankalpa.json', d, 'Parayana sankalpa plan', 'Save this sankalpa plan to the app?'));
+    return '';
+  });
+  const num = n => { const v = (f.elements[n].value || '').trim(); return v === '' ? NaN : Number(v); };
+  const read = () => {
+    const d = JSON.parse(JSON.stringify(s));
+    d.enabled = f.elements.enabled.checked;
+    d.reminder = f.elements.reminder.value;
+    d.chapters = num('chapters');
+    d.days = s.days.map((x, i) => ({ ...x, from: num(`from${i}`), to: num(`to${i}`), note: readFour(f, `note${i}`) }));
+    d.button = readFour(f, 'button');
+    d.done = readFour(f, 'done');
+    return d;
+  };
+  const refresh = () => {
+    const d = read();
+    $$('.skrow', f).forEach((r, i) => {
+      const x = d.days[i], c = x.to - x.from + 1;
+      $('.skcount', r).textContent = Number.isFinite(c) && c > 0 ? `${c} chapter${c === 1 ? '' : 's'}` : '';
+    });
+    const bad = Number.isInteger(d.chapters) ? sankalpaProblem(d) : 'Give the number of chapters.';
+    const el = $('#skCheck');
+    el.textContent = bad || `✓ All ${d.chapters} chapters, each once`;
+    el.className = bad ? 'skbad' : 'skok';
+  };
+  f.oninput = refresh;
+  $$('.sknote', f).forEach(b => { b.onclick = () => { const box = b.closest('.skrow').querySelector('.sknotebox'); box.hidden = !box.hidden; }; });
+  $('#skSplit').onclick = () => {
+    const n = num('chapters');
+    if (!Number.isInteger(n) || n < 7) { alert('Give the number of chapters first.'); return; }
+    sankalpaSplit(n).forEach(([a, b], i) => { f.elements[`from${i}`].value = a; f.elements[`to${i}`].value = b; });
+    refresh();
+  };
+  refresh();
+}
 
 // ---------------- Pages ----------------
 

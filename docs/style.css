@@ -114,3 +114,16 @@ dialog details[open] { display: flex; flex-direction: column; gap: 8px; }
 .blk .bh { display: flex; gap: 4px; align-items: center; font-size: 13px; }
 .blk .bh button { padding: 2px 8px; }
 .card.song .actions, .card.fes .actions, .card.seva .actions, #ntext .card .actions { flex-direction: row; align-items: center; flex-wrap: wrap; }
+
+/* Parayana sankalpa */
+.sktable { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+.sktable th, .sktable td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+.skrow { border-bottom: 1px solid var(--line); padding: 6px 0; }
+.skline { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.skline b { min-width: 52px; padding-bottom: 8px; }
+.skline label { display: flex; flex-direction: column; font-size: 12px; }
+.skline input { width: 80px; }
+.skcount { color: var(--soft); font-size: 13px; padding-bottom: 8px; min-width: 90px; }
+.skfoot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; }
+.skok { color: #2E7D32; font-weight: 600; }
+.skbad { color: var(--bad); font-weight: 600; }

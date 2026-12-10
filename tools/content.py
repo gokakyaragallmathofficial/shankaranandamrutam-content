@@ -45,7 +45,8 @@ BOOKS = {
 }
 LANGS = ('kn', 'mr', 'hi', 'en')
 FILES = list(BOOKS) + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
-                       'utsava.json', 'seva.json', 'contact.json']
+                       'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json']
+SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json')
 PAGES = ('parichaya', 'itihasa', 'aashirvachana', 'prastavane', 'munnudi', 'nivedane', 'prakashakara_matu',
          'lekhakara_parichaya', 'nanna_bagge')
 MEDIA_RE = re.compile(r'^media/[A-Za-z0-9_.-]+\.(png|jpg|jpeg|webp)$')
@@ -431,6 +432,8 @@ def check_file(name, data):
         sw = str(data.get('sevaWhatsapp', '')).strip()
         if sw and not re.fullmatch(r'\+?\d{10,15}', sw.replace(' ', '').replace('-', '')):
             raise Fail('The seva booking WhatsApp number is not valid (like +91 99806 13267).')
+    elif name == 'sankalpa.json':
+        check_sankalpa(data)
     elif name == 'utsava.json':
         if not isinstance(data.get('festivals'), list) or not data['festivals']:
             raise Fail('No festivals.')
@@ -442,6 +445,45 @@ def check_file(name, data):
                 raise Fail(f'Cover picture name not allowed: {cover}')
     else:
         raise Fail(f'{name} can not be changed with this form.')
+
+
+def check_sankalpa(data):
+    """7 days that read chapters 1..N once each, in order; texts in all 4 languages."""
+    n = data.get('chapters')
+    if not isinstance(n, int) or not 7 <= n <= 500:
+        raise Fail('The number of chapters is not valid.')
+    days = data.get('days')
+    if not isinstance(days, list) or len(days) != 7:
+        raise Fail('Exactly 7 days are needed.')
+    expect = 1
+    for i, d in enumerate(days, 1):
+        a, b = d.get('from'), d.get('to')
+        if not isinstance(a, int) or not isinstance(b, int):
+            raise Fail(f'Day {i}: give both chapters (from and to).')
+        if a != expect:
+            what = 'repeats chapters' if a < expect else f'leaves out chapter {expect}' + (f'–{a - 1}' if a - 1 > expect else '')
+            raise Fail(f'Day {i} starts at chapter {a}: it {what}. It should start at {expect}.')
+        if b < a:
+            raise Fail(f'Day {i}: "to" ({b}) is before "from" ({a}).')
+        expect = b + 1
+        note = d.get('note') or {}
+        filled = [l for l in LANGS if str(note.get(l, '')).strip()]
+        if filled and len(filled) != 4:
+            missing = [l for l in LANGS if l not in filled]
+            raise Fail(f'Day {i}: the note is needed in all 4 languages, or leave all 4 empty (missing: {", ".join(missing)}).')
+        if any(len(str(note.get(l, ''))) > 300 for l in LANGS):
+            raise Fail(f'Day {i}: the note is too long (300 letters at most).')
+    if expect - 1 != n:
+        raise Fail(f'Day 7 must end at chapter {n} (now it ends at {expect - 1}).')
+    for k, label in (('button', 'Button name'), ('done', 'Finish message')):
+        texts = data.get(k) or {}
+        missing = [l for l in LANGS if not str(texts.get(l, '')).strip()]
+        if missing:
+            raise Fail(f'{label} is needed in all 4 languages (missing: {", ".join(missing)}).')
+    if not isinstance(data.get('enabled'), bool):
+        raise Fail('"enabled" must be on or off.')
+    if not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', str(data.get('reminder', ''))):
+        raise Fail('The reminder time must look like 06:00.')
 
 
 def bank_changed(old, new):
@@ -690,7 +732,7 @@ def check():
             ids = [str(s.get('id', '')) for s in data]
             if len(set(ids)) != len(ids) or not all(ids):
                 raise Fail(f'{name}: IDs missing or repeated')
-        if name in ('seva.json', 'contact.json', 'utsava.json'):
+        if name in SMALL:
             check_file(name, data)
     say('Content is valid.')
 
