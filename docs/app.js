@@ -363,7 +363,7 @@ function attendLine(a) {
   const body = c ? `🙋 <b>${c.people}</b> coming <span class="soft">(${c.yes} phones)</span> · <b>${c.maybePeople}</b> maybe · ${c.no} not coming · <b>~${c.plates}</b> plates`
                  : '🙋 No answers counted yet';
   return `<div class="attend">${body}${when} <button class="small" data-attend>🔄 Refresh counts</button>
-    <div class="hint">Only you see these numbers. Plates = coming + half of maybe + 10% spare.</div></div>`;
+    <div class="hint">${a.show_count ? '👁 Devotees see the number of people coming.' : 'Only you see these numbers.'} Plates = coming + half of maybe + 10% spare.</div></div>`;
 }
 
 // ---------------- announcements: create / edit / remove ----------------
@@ -385,7 +385,8 @@ async function annForm(id) {
         <textarea name="message">${esc(a ? a.message : '')}</textarea><span class="count" data-for="message"></span></label>
       <label>Event date (optional: reminders a week and a day before, 8 am)<input type="date" name="date" value="${esc(a ? a.date : '')}" min="${new Date().toISOString().slice(0, 10)}"></label>
       ${a ? `<label class="check"><input type="checkbox" name="clearDate"> Clear event date</label>` : ''}
-      <label class="check" id="attendRow"><input type="checkbox" name="attend" ${a && a.attend ? 'checked' : ''}> Show 🙋 “I'll attend” button <span class="hint">(for prasada count; needs an event date; closes after that day. Devotees never see the totals.)</span></label>
+      <label class="check" id="attendRow"><input type="checkbox" name="attend" ${a && a.attend ? 'checked' : ''}> Show 🙋 “I'll attend” button <span class="hint">(for prasada count; needs an event date; closes after that day. Only you see the totals, unless you tick the box below.)</span></label>
+      <label class="check" id="showCountRow"><input type="checkbox" name="showCount" ${a && a.show_count ? 'checked' : ''}> Show the number of people coming in the app <span class="hint">(devotees see “🙋 N people coming”; updated every 3 hours or when you tap 🔄 Refresh counts)</span></label>
       <label>Show for (days, optional, 1–365${a ? ', counted from when it was sent' : ''})<input type="number" name="days" min="1" max="365" value="${esc(a && a.days ? a.days : '')}"></label>
       <label>Photo (optional) <span class="hint">To add a new one, <a href="https://github.com/${OWNER}/${REPO}/upload/main/announcements" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form.</span>
         <select name="photo">${photoOpts}</select></label>
@@ -399,7 +400,7 @@ async function annForm(id) {
   const val = () => ({
     title: f.title.value.trim(), message: f.message.value.replace(/\r/g, '').trim(), date: f.date.value,
     days: f.days.value.trim(), photo: f.photo.value, clearDate: f.clearDate ? f.clearDate.checked : false,
-    notify: f.notify.checked, attend: f.attend.checked,
+    notify: f.notify.checked, attend: f.attend.checked, showCount: f.attend.checked && f.showCount.checked,
   });
   const preview = () => {
     const v = val();
@@ -412,6 +413,7 @@ async function annForm(id) {
     const days = parseInt(v.days, 10);
     const end = days >= 1 && days <= 365 ? sent + days * DAY : (dayStart(date) ?? sent) + 31 * DAY;
     f.attend.disabled = !date; $('#attendRow').classList.toggle('off', !date);
+    f.showCount.disabled = !date || !f.attend.checked; $('#showCountRow').classList.toggle('off', f.showCount.disabled);
     $('#pvNotif').hidden = !v.notify; // the phone notification, only when one will be sent
     $('#pvNotif').innerHTML = `<b>${a ? '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: ' : ''}${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
     $('#saveBtn').textContent = a ? (v.notify ? 'Save and notify again' : 'Save changes') : (v.notify ? 'Send to everyone' : 'Save without notification');
@@ -420,7 +422,7 @@ async function annForm(id) {
       + (date ? `<div class="d">📅 ${esc(fmtDate(date))}</div>` : '')
       + (a ? `<div class="d">✏️ Edited · ${esc(fmtTime(Date.now()))}</div>` : '')
       + v.message.split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')
-      + (v.attend && date ? `<div class="pvatt"><b>ನೀವು ಬರುತ್ತೀರಾ?</b><span>ಬರುತ್ತೇನೆ</span><span>ಬಹುಶಃ</span><span>ಇಲ್ಲ</span></div>` : '')
+      + (v.attend && date ? `<div class="pvatt"><b>ನೀವು ಬರುತ್ತೀರಾ?</b>${v.showCount ? `<em>🙋 ${a && S.attend?.counts?.[a.id] ? S.attend.counts[a.id].people : 0} ಜನ ಬರುತ್ತಿದ್ದಾರೆ</em>` : ''}<span>ಬರುತ್ತೇನೆ</span><span>ಬಹುಶಃ</span><span>ಇಲ್ಲ</span></div>` : '')
       + `<div class="until">Showing until ${esc(fmtTime(end - 1))}</div>`;
   };
   f.oninput = preview; preview();
@@ -459,7 +461,7 @@ async function saveAnn(a, v, f) {
     if (S.target === 'live' && !confirm(ask)) { $('#saveBtn').disabled = false; return; }
     $('#dlg').close();
     await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, show_days: v.days, photo: v.photo,
-                              attend: v.attend && v.date ? 'true' : 'false', notify: v.notify ? 'true' : 'false' }, v.title);
+                              attend: v.attend && v.date ? 'true' : 'false', show_count: v.showCount && v.date ? 'true' : 'false', notify: v.notify ? 'true' : 'false' }, v.title);
     return;
   }
   const inputs = { id: a.id };
@@ -471,6 +473,7 @@ async function saveAnn(a, v, f) {
   if (!v.photo && a.image) inputs.clear_photo = 'true';
   else if (v.photo && v.photo !== a.image) inputs.photo = v.photo;
   if (v.attend !== !!a.attend) inputs.attend = v.attend ? 'on' : 'off';
+  if (v.showCount !== !!a.show_count) inputs.show_count = v.showCount ? 'on' : 'off';
   if (Object.keys(inputs).length === 1) { err.textContent = 'Nothing has changed.'; $('#saveBtn').disabled = false; return; }
   if (v.notify) {
     if (S.target === 'live' && !confirm('Save the changes and send the announcement to every devotee again as a notification?')) { $('#saveBtn').disabled = false; return; }

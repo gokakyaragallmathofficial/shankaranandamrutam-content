@@ -1,11 +1,11 @@
-# Actions → Announcement: Attend counts → Run workflow (also runs by itself every 6 hours).
+# Actions → Announcement: Attend counts → Run workflow (also runs by itself every 3 hours).
 # Adds up the devotees' "🙋 I'll attend" answers into announcements/attend.json. Only the dashboard shows the totals.
 name: "Announcement: Attend counts"
 run-name: "Attend counts${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
 
 on:
   schedule:
-    - cron: "15 */6 * * *"
+    - cron: "15 */3 * * *"
   workflow_dispatch:
     inputs:
       target:

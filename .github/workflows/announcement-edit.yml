@@ -42,6 +42,11 @@ on:
         type: choice
         options: [keep, 'on', 'off']
         default: keep
+      show_count:
+        description: "Show the number of people coming in the app: keep, on or off"
+        type: choice
+        options: [keep, 'on', 'off']
+        default: keep
       notify:
         description: 'Notify again (send the updated announcement as a new notification)'
         type: boolean
@@ -84,6 +89,7 @@ jobs:
           CLEAR_EVENT_DATE: ${{ inputs.clear_event_date }}
           CLEAR_PHOTO: ${{ inputs.clear_photo }}
           ATTEND: ${{ inputs.attend }}
+          SHOW_COUNT: ${{ inputs.show_count }}
           NOTIFY: ${{ inputs.notify }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}

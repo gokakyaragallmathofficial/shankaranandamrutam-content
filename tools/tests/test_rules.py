@@ -85,6 +85,10 @@ class AttendFlag(unittest.TestCase):
         self.assertTrue(A.feed_item(a).get('attend'))
         self.assertNotIn('attend', A.feed_item(dict(a, date='')))
         self.assertNotIn('attend', A.feed_item(dict(a, attend=False)))
+        self.assertNotIn('showCount', A.feed_item(a))
+        item = A.feed_item(dict(a, show_count=True))
+        self.assertTrue(item['showCount'])
+        self.assertEqual(item['coming'], 0)
 
 
 class YouTubeLinks(unittest.TestCase):

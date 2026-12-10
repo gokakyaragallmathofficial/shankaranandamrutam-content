@@ -146,6 +146,11 @@ def feed_item(a):
         item['days'] = a['days']
     if a.get('attend') and a.get('date'):
         item['attend'] = True  # v9.23: the app shows "Will you come?" until the event date
+        if a.get('show_count'):
+            # The admin chose to show the total in the app: people who said "coming" (from the last count).
+            c = (read_json(f'{root()}announcements/attend.json', {}) or {}).get('counts', {}).get(a['id'], {})
+            item['showCount'] = True
+            item['coming'] = int(c.get('people', 0) or 0)
     edited = a.get('edited')
     if edited:
         try:
@@ -297,6 +302,7 @@ def create():
     attend = truthy('ATTEND')
     if attend and not date:
         raise Fail('The "🙋 I\'ll attend" button needs an event date (it closes after that day).')
+    show_count = truthy('SHOW_COUNT') and attend
     notify = notify_choice(True)
     firebase()  # the key must work before anything is saved
     t = now()
@@ -313,6 +319,8 @@ def create():
             a['days'] = days
         if attend:
             a['attend'] = True
+        if show_count:
+            a['show_count'] = True
         write_json(path_of('items', aid), a)
         bump()
         created.clear()
@@ -345,6 +353,9 @@ def edit():
     attend = env('ATTEND').strip().lower()  # '' / keep = keep, on, off
     if attend not in ('', 'keep', 'on', 'off'):
         raise Fail('"I\'ll attend" must be keep, on or off.')
+    show_count = env('SHOW_COUNT').strip().lower()
+    if show_count not in ('', 'keep', 'on', 'off'):
+        raise Fail('"Show number of people" must be keep, on or off.')
     if clear_date and date:
         raise Fail('Choose either a new event date or "Clear event date", not both.')
     if clear_photo and photo:
@@ -381,6 +392,12 @@ def edit():
             a['attend'] = True; changes.append('🙋 I\'ll attend button on')
         if attend == 'off' and a.get('attend'):
             a.pop('attend'); changes.append('🙋 I\'ll attend button off')
+        if show_count == 'on' and not a.get('show_count'):
+            a['show_count'] = True; changes.append('number of people shown in the app')
+        if show_count == 'off' and a.get('show_count'):
+            a.pop('show_count'); changes.append('number of people hidden in the app')
+        if not a.get('attend'):
+            a.pop('show_count', None)
         if a.get('attend') and not a.get('date'):
             raise Fail('The "🙋 I\'ll attend" button needs an event date. Set a date or turn the button off.')
         if not changes:
@@ -462,7 +479,8 @@ def listing():
 
 def attend_counts():
     """Admin only: adds up the phones' answers (Firestore attend/<target>-<ID>/phones) into
-    announcements/attend.json for the dashboard. The app never shows these numbers."""
+    announcements/attend.json for the dashboard. The app shows only the number of people coming,
+    and only for announcements where the admin ticked "Show number of people in the app"."""
     pid, s = firebase()
     base = f'https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents'
     out = {}
@@ -505,6 +523,9 @@ def attend_counts():
         return len(out)
 
     n, sha = save_with_retry(apply, f'Attend counts: {len(out)} announcements', [f'{root()}announcements'])
+    if any(a.get('attend') and a.get('show_count') for a in load('items')):
+        publish_feed()  # the app's number of people comes with the feed
+        say('The app now shows the new number of people where that is switched on.')
     for aid, c in out.items():
         say(f'- `{aid}` {c["title"]}: 🙋 {c["people"]} coming ({c["yes"]} phones) · {c["maybePeople"]} maybe · ~{c["plates"]} plates')
     finish_ok(f'Counts updated for {n} announcements')
