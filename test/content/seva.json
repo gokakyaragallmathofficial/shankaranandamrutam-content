@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "sevas": [
   {
    "id": "panchamruta",
@@ -131,7 +131,8 @@
     "en": "Prayer"
    },
    "note": "Prayer",
-   "amount": 251
+   "amount": 251,
+   "archived": "2026-12-11"
   }
  ],
  "donate": {
