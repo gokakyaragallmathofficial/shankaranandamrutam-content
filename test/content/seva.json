@@ -1,5 +1,5 @@
 {
- "version": 6,
+ "version": 7,
  "sevas": [
   {
    "id": "panchamruta",
@@ -147,7 +147,7 @@
  },
  "upi": {
   "id": "gokakmath@uboi",
-  "payee": "SRI SADAGURU SHANKARANAND SWAMIJI Y M C S S TRUST",
+  "payee": "SRI SADGURU SHANKARANAND SWAMIJI Y M C S S TRUST",
   "qrUri": "upi://pay?appid=com.infra.uboinpci&pa=gokakmath@uboi&pn=SRI%20SADAGURU%20SHANKARANAND%20SWAMIJI%20Y%20M%20C%20S%20S%20TRUST&tn=&am=&cu=INR&sign=TUVVQ0lRRGpmemw4Z0FkQVItdDA0dkNYOEZyRnJwbUxva2E3ZWs2WUhIWU14d2lSeFFJZ1IySm9QNHpnTkxZcld2c1NWc3NDc0lpNVlHSDlRcmM1NVdsSUhJampaSE0=",
   "qrImage": "",
   "name": {
@@ -173,5 +173,5 @@
   "trust": "CD NO GKK D 1055"
  },
  "changed": "",
- "receipt80g": false
+ "receipt80g": true
 }
