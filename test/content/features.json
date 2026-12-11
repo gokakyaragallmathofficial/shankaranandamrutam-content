@@ -1,9 +1,9 @@
 {
- "version": 11,
+ "version": 12,
  "family": false,
  "prayers": true,
  "sevaReceipts": true,
  "sharePicture": true,
  "annadana": false,
- "search": true
+ "search": false
 }
