@@ -50,6 +50,7 @@ FILES = list(BOOKS) + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.
 SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.json',
          'features.json', 'blessings.json', 'annadana.json')
 # v9.24: the dashboard's ⚙ Features switches. Off = the feature is hidden in the app (its data on the phone is kept).
+WEEKDAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
 FEATURES = ('family', 'prayers', 'sevaReceipts', 'sharePicture', 'annadana', 'search')
 BLESSING_TYPES = ('birthday', 'anniversary', 'punya', 'other')
 DATE_RE = re.compile(r'^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$')
@@ -411,6 +412,19 @@ def check_file(name, data):
                 raise Fail(f'Seva "{names.get("kn", "?")}" needs its name in all 4 languages (missing: {", ".join(missing)}).')
             if not isinstance(s.get('amount'), int) or s['amount'] <= 0:
                 raise Fail(f'Seva "{names.get("kn")}" needs an amount.')
+            days = s.get('days')
+            if days is not None:
+                if not isinstance(days, list) or any(str(d).lower()[:3] not in WEEKDAYS for d in days):
+                    raise Fail(f'Seva "{names.get("kn")}": the days must be weekday names (mon … sun).')
+            when = s.get('when')
+            if when is not None and not isinstance(when, str):
+                filled = [l for l in LANGS if str((when or {}).get(l, '')).strip()]
+                if filled and len(filled) < len(LANGS):
+                    raise Fail(f'Seva "{names.get("kn")}": "when it\'s done" is needed in all 4 languages, or none.')
+        if 'receipt80g' in data and not isinstance(data['receipt80g'], bool):
+            raise Fail('The 80G receipt switch must be on or off.')
+        if data.get('receipt80g') and not str(data.get('bank', {}).get('reg80g', '')).strip():
+            raise Fail('Add the 80G registration before showing the 80G line on receipts.')
         upi = data.get('upi', {})
         if not re.match(r'^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+$', upi.get('id', '')):
             raise Fail('The UPI ID is not valid.')

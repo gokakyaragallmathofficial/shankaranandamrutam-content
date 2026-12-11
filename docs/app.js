@@ -153,7 +153,17 @@ function signOut() {
   showSignin('Signed out. The key is no longer kept on this device.');
 }
 
+// One tap only: while a button's action is still running, more taps on it do nothing.
+let lastBtn = null;
+document.addEventListener('click', e => { lastBtn = e.target.closest ? e.target.closest('button') : null; setTimeout(() => { lastBtn = null; }, 0); }, true);
+const busyBtns = new WeakSet();
 async function guard(fn) {
+  const b = lastBtn; lastBtn = null;
+  if (b && busyBtns.has(b)) return;
+  if (b) { busyBtns.add(b); b.classList.add('busy'); }
+  try { return await guardRun(fn); } finally { if (b) { busyBtns.delete(b); b.classList.remove('busy'); } }
+}
+async function guardRun(fn) {
   if (!navigator.onLine) { toast('No internet connection. Nothing was sent: connect to the internet and try again.', true); return; }
   try { return await fn(); } catch (e) {
     if (!navigator.onLine || e instanceof TypeError && /fetch/i.test(e.message)) { toast('No internet connection. Nothing was sent: connect to the internet and try again.', true); return; }
@@ -669,7 +679,8 @@ function start() {
   setTarget(S.target);
 }
 
-$('#signinBtn').onclick = () => signIn();
+let signingIn = false;
+$('#signinBtn').onclick = async () => { if (signingIn) return; signingIn = true; try { await signIn(); } finally { signingIn = false; } };
 $('#key').onkeydown = e => { if (e.key === 'Enter') signIn(); };
 $('#signout').onclick = signOut;
 $('#target').onchange = e => setTarget(e.target.value);

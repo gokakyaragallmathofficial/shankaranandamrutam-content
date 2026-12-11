@@ -118,6 +118,21 @@ class ContentForms(unittest.TestCase):
         c = json.load(open(os.path.join(d, 'test', m['rev'], 'content.json'), encoding='utf-8'))
         self.assertNotIn(5, [x['id'] for x in c['nudimuttugalu']])
 
+    def test_seva_days_when_80g(self):
+        seva = self.book('seva.json')
+        def run(mut):
+            d = json.loads(json.dumps(seva)); mut(d)
+            return self.run_op('file-set', FILE='seva.json', DATA=json.dumps(d)).returncode
+        self.assertNotEqual(run(lambda d: d['sevas'][0].update(days=['funday'])), 0)
+        self.assertNotEqual(run(lambda d: d['sevas'][0].update(when={'kn': 'ಬೆಳಿಗ್ಗೆ 7', 'en': '7 am'})), 0)
+        self.assertNotEqual(run(lambda d: d.update(receipt80g='yes')), 0)
+        self.assertEqual(run(lambda d: (d['sevas'][0].update(days=['mon', 'Thursday'],
+                                                             when={'kn': 'ಬೆಳಿಗ್ಗೆ 7', 'mr': 'सकाळी ७', 'hi': 'सुबह 7', 'en': '7 am'}),
+                                         d.update(receipt80g=True))), 0)
+        saved = self.book('seva.json')
+        self.assertEqual(saved['sevas'][0]['days'], ['mon', 'Thursday'])
+        self.assertTrue(saved['receipt80g'])
+
     def test_seva_rules(self):
         seva = self.book('seva.json')
         bad = json.loads(json.dumps(seva))

@@ -480,17 +480,28 @@ async function drawSeva(force) {
   host.innerHTML = `<div class="card"><div class="body"><h4>🏦 Bank and UPI</h4>
       <div class="meta"><span>UPI <b>${esc(s.upi.id)}</b></span><span>A/c <b>${esc(s.bank.accNo)}</b></span><span>IFSC <b>${esc(s.bank.ifsc)}</b></span>
       ${s.changed ? `<span>last changed ${esc(s.changed)}</span>` : ''}</div>
-      <p class="hint">Changing these shows devotees a “details updated” note for 30 days, and their saved QR is replaced.</p></div>
-      <div class="actions"><button id="bankEdit">Edit bank / UPI</button></div></div>
+      <p class="hint">Changing these shows devotees a “details updated” note for 30 days, and their saved QR is replaced.</p>
+      <label class="r80"><input type="checkbox" class="switch" id="r80" ${s.receipt80g ? 'checked' : ''}><span><b>Show the 80G line on receipts</b><br><span class="hint">“Donation exempt under 80G · Reg ${esc(s.bank.reg80g || '—')}”</span></span></label></div>
+      <div class="actions"><button id="bankEdit">Edit bank / UPI</button><button id="rcPrev">👁 Preview receipt</button><button id="bankPrev">👁 Preview bank share</button></div></div>
     <div class="row" style="margin-top:12px"><b style="flex:1">Sevas (${shown.length})</b><button id="donEdit">Donation amounts</button><button class="primary" id="sevaNew">＋ New seva</button></div>
     <div class="list">${s.sevas.map((x, i) => `<div class="card seva" data-i="${i}">
       <div class="num">${esc(x.icon || '🙏')}</div>
-      <div class="body"><h4>${esc(x.name?.kn)}</h4><div class="meta"><span>${esc(x.name?.en)}</span><span><b>₹${esc(x.amount)}</b></span>${x.archived ? '<span>removed</span>' : ''}</div></div>
+      <div class="body"><h4>${esc(x.name?.kn)}</h4><div class="meta"><span>${esc(x.name?.en)}</span><span><b>₹${esc(x.amount)}</b></span>${x.archived ? '<span>removed</span>' : ''}</div>
+      <div class="meta"><span class="fstate${sevaDays(x).length ? '' : ' on'}">${esc(daysText(x))}</span>${whenText(x) ? `<span>🕖 ${esc(whenText(x))}</span>` : ''}</div></div>
       <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : `<button data-edit>Edit</button>
         <button data-up ${i === 0 ? 'disabled' : ''}>▲</button><button data-down ${i === s.sevas.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="danger" data-del>Remove</button>`}</div></div>`).join('')}</div>`;
   const copy = () => JSON.parse(JSON.stringify(s));
   $('#bankEdit').onclick = () => bankForm(s);
+  $('#r80').onchange = ev => guard(async () => {
+    const want = ev.target.checked;
+    ev.target.checked = !want;   // shown as saved only after the save
+    if (want && !s.bank.reg80g) { alert('Add the 80G registration in “Edit bank / UPI” first.'); return; }
+    const d = copy(); d.receipt80g = want;
+    await saveFile('seva.json', d, `Seva: 80G line on receipts ${want ? 'on' : 'off'}`, want ? 'Show the 80G line on every seva receipt?' : 'Stop showing the 80G line on receipts?');
+  });
+  $('#rcPrev').onclick = () => { const x = shown[0] || {}; receiptView({ receipt: 'R-0000-0001', sevaName: x.name?.en, seva: x.id, amount: x.amount || 101, name: 'Devotee name', upiRef: '123456789012', lang: 'kn', t: new Date() }, s, true); };
+  $('#bankPrev').onclick = () => bankShareView(s);
   $('#donEdit').onclick = () => guard(async () => {
     const v = prompt('Quick amounts on the Donate screen (₹, separated by commas):', s.donate.amounts.join(', '));
     if (!v) return;
@@ -517,6 +528,9 @@ function sevaForm(s, i) {
     <div class="two"><label>Icon (one emoji)<input type="text" name="icon" value="${esc(x.icon || '')}"></label>
       <label>Amount (₹)<input type="number" name="amount" min="1" value="${esc(x.amount)}"></label></div>
     ${four('name', 'Name', x.name)}
+    <fieldset class="four"><legend>Days this seva is done <span class="hint">(none ticked = every day)</span></legend>
+      <div class="days">${WEEK.map(([k, n]) => `<label class="day"><input type="checkbox" name="day.${k}" ${sevaDays(x).includes(k) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
+    ${four('when', 'When it\'s done (optional: all 4 or none), like “7 am, during Guru puja”', typeof x.when === 'string' ? sameFour(x.when) : x.when)}
     <label>Payment note <span class="hint">(shown in the devotee's UPI app; English letters)</span><input type="text" name="note" maxlength="50" value="${esc(x.note || '')}"></label>`,
   f => {
     const g = n => (f.elements[n]?.value || '').trim();
@@ -524,6 +538,11 @@ function sevaForm(s, i) {
     const y = { ...x, icon: g('icon'), amount: parseInt(g('amount'), 10), name: readFour(f, 'name'), note: g('note') };
     const miss = missing4(y.name);
     if (miss.length) return `The name is needed in all 4 languages (missing: ${miss.join(', ')}).`;
+    const days = WEEK.map(([k]) => k).filter(k => f.elements[`day.${k}`]?.checked);
+    if (days.length && days.length < 7) y.days = days; else delete y.days;
+    const w = readFour(f, 'when'), wn = LANGS4.filter(([l]) => w[l]).length;
+    if (wn && wn < 4) return `“When it's done” is needed in all 4 languages, or leave all 4 empty (missing: ${missing4(w).join(', ')}).`;
+    if (wn) y.when = w; else delete y.when;
     if (!(y.amount > 0)) return 'Give the amount in whole rupees.';
     if (!y.note) y.note = y.name.en;
     if (i < 0) {
@@ -1092,4 +1111,211 @@ function blessingsForm(b) {
   f.oninput = preview;
   $('#blPv').onchange = preview;
   preview();
+}
+
+
+// ---------------- pictures to share: seva receipt and bank details ----------------
+
+const WEEK = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
+const sevaDays = x => (Array.isArray(x.days) ? x.days : []).map(d => String(d).toLowerCase().slice(0, 3)).filter(d => WEEK.some(([k]) => k === d));
+const daysText = x => { const d = sevaDays(x); return d.length && d.length < 7 ? WEEK.filter(([k]) => d.includes(k)).map(([, n]) => n).join(' · ') : 'Every day'; };
+const whenText = x => (typeof x.when === 'string' ? x.when : x.when?.en || x.when?.kn || '');
+const APP_LINK = 'https://play.google.com/store/apps/details?id=com.gokakyaragallmathofficial.kavyalaharikavyasudha';
+const MATH_NAME = { kn: 'ಶ್ರೀ ಸದ್ಗುರು ಯರಗಲ್ಲ ಸ್ವಾಮಿ ಸಂಸ್ಥಾನ ಮಠ', mr: 'श्री सद्गुरु यरगल्ल स्वामी संस्थान मठ', hi: 'श्री सद्गुरु यरगल्ल स्वामी संस्थान मठ', en: 'Sri Sadguru Yaragalla Swami Samsthan Math' };
+const RC_WORDS = {
+  kn: { title: 'ಸೇವಾ ರಸೀದಿ', name: 'ಭಕ್ತರ ಹೆಸರು', seva: 'ಸೇವೆ', got: 'ಮಠಕ್ಕೆ ತಲುಪಿದೆ', bless: 'ಗುರುಕೃಪೆ ಸದಾ ಇರಲಿ' },
+  mr: { title: 'सेवा पावती', name: 'भक्ताचे नाव', seva: 'सेवा', got: 'मठाला मिळाले', bless: 'गुरुकृपा सदैव राहो' },
+  hi: { title: 'सेवा रसीद', name: 'भक्त का नाम', seva: 'सेवा', got: 'मठ को प्राप्त', bless: 'गुरुकृपा सदा बनी रहे' },
+  en: { title: 'Seva Receipt', name: 'Devotee', seva: 'Seva', got: 'Received by the Math', bless: 'May Guru’s grace be with you always' },
+};
+const BANKS = { UBIN: 'Union Bank of India', SBIN: 'State Bank of India', CNRB: 'Canara Bank', KKBK: 'Kotak Mahindra Bank', HDFC: 'HDFC Bank', ICIC: 'ICICI Bank', BARB: 'Bank of Baroda', KARB: 'Karnataka Bank' };
+const bankName = ifsc => BANKS[String(ifsc || '').slice(0, 4).toUpperCase()] || '';
+
+function rupeeWords(n) {
+  n = Math.floor(Number(n) || 0);
+  const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = x => (x < 20 ? a[x] : b[Math.floor(x / 10)] + (x % 10 ? ' ' + a[x % 10] : ''));
+  const three = x => (x >= 100 ? a[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' + two(x % 100) : '') : two(x));
+  if (!n) return 'Zero Rupees only';
+  const parts = [];
+  const cr = Math.floor(n / 1e7), lk = Math.floor(n / 1e5) % 100, th = Math.floor(n / 1e3) % 100, rest = n % 1000;
+  if (cr) parts.push(three(cr) + ' Crore');
+  if (lk) parts.push(two(lk) + ' Lakh');
+  if (th) parts.push(two(th) + ' Thousand');
+  if (rest) parts.push(three(rest));
+  return parts.join(' ') + ' Rupees only';
+}
+
+const LOGO_SRC = typeof window !== 'undefined' && window.AdminNative ? 'logo.png' : 'logo.png';
+function loadImg(src) { return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; }); }
+const FONT = '"Noto Sans Kannada","Noto Sans Devanagari","Noto Sans",sans-serif';
+
+function fitText(c, text, max, size, weight) {
+  let s = size;
+  do { c.font = `${weight || ''} ${s}px ${FONT}`; s -= 2; } while (c.measureText(text).width > max && s > 14);
+}
+function wrapLines(c, text, max) {
+  const out = []; let line = '';
+  for (const w of String(text).split(/\s+/)) {
+    const t = line ? line + ' ' + w : w;
+    if (c.measureText(t).width > max && line) { out.push(line); line = w; } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function round(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+
+async function header(c, W, title, sub) {
+  const g = c.createLinearGradient(0, 0, W, 300); g.addColorStop(0, '#7A1E0E'); g.addColorStop(1, '#B8360F');
+  c.fillStyle = g; c.fillRect(0, 0, W, 300);
+  const logo = await loadImg(LOGO_SRC);
+  c.save(); c.beginPath(); c.arc(W / 2, 92, 62, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.lineWidth = 6; c.strokeStyle = '#FFD54F'; c.stroke(); c.clip();
+  if (logo) c.drawImage(logo, W / 2 - 60, 32, 120, 120); c.restore();
+  c.fillStyle = '#FFE08A'; c.textAlign = 'center'; fitText(c, title, W - 120, 40, '800'); c.fillText(title, W / 2, 208);
+  if (sub) { c.fillStyle = '#fff'; fitText(c, sub, W - 140, 28, '600'); c.fillText(sub, W / 2, 252); }
+}
+function pill(c, W, y, text) {
+  c.font = `800 32px ${FONT}`; const w = c.measureText(text).width + 70;
+  round(c, W / 2 - w / 2, y - 34, w, 64, 32); c.fillStyle = '#FFD54F'; c.fill();
+  c.fillStyle = '#5A2A10'; c.textAlign = 'center'; c.fillText(text, W / 2, y + 10);
+}
+function footer(c, W, H, line) {
+  c.fillStyle = '#FFF3C4'; c.fillRect(0, H - 90, W, 90);
+  c.fillStyle = '#5A2A10'; c.textAlign = 'center'; fitText(c, line, W - 80, 26, '600'); c.fillText(line, W / 2, H - 36);
+}
+function frame(c, W, H) { c.lineWidth = 5; c.strokeStyle = '#D9A441'; round(c, 16, 16, W - 32, H - 32, 26); c.stroke(); }
+
+async function receiptPicture(x, s) {
+  const L = RC_WORDS[x.lang] ? x.lang : 'kn', T = RC_WORDS[L];
+  const show80 = !!(s && s.receipt80g && s.bank?.reg80g);
+  const W = 1080, H = show80 ? 1420 : 1340;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  c.fillStyle = '#FFFDF7'; c.fillRect(0, 0, W, H);
+  await header(c, W, MATH_NAME[L], s?.bank?.accName || '');
+  pill(c, W, 312, '🧾 ' + T.title);
+  const sv = (s?.sevas || []).find(z => z.id === x.seva);
+  const sevaName = sv?.name?.[L] || x.sevaName || x.seva || '';
+  const d = x.receivedAt?.toDate ? x.receivedAt.toDate() : x.t?.toDate ? x.t.toDate() : new Date(x.t || Date.now());
+  c.textAlign = 'center'; c.fillStyle = '#7a6a5a'; c.font = `500 30px ${FONT}`;
+  c.fillText(`${x.receipt || ''} · ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`, W / 2, 410);
+  c.fillStyle = '#5A2A10'; fitText(c, `${sv?.icon || '🙏'} ${sevaName}`, W - 160, 44, '700'); c.fillText(`${sv?.icon || '🙏'} ${sevaName}`, W / 2, 480);
+  c.fillStyle = '#8E2410'; c.font = `800 120px ${FONT}`; c.fillText(`₹${Number(x.amount || 0).toLocaleString('en-IN')}`, W / 2, 610);
+  c.fillStyle = '#7a6a5a'; fitText(c, rupeeWords(x.amount), W - 160, 30, 'italic 500'); c.fillText(rupeeWords(x.amount), W / 2, 660);
+  const rows = [[T.name, x.name || ''], ['UPI', String(x.upiRef || '')]];
+  let y = 730;
+  for (const [k, v] of rows) {
+    c.strokeStyle = '#E8D9C2'; c.setLineDash([8, 8]); c.lineWidth = 2; c.beginPath(); c.moveTo(90, y); c.lineTo(W - 90, y); c.stroke(); c.setLineDash([]);
+    c.textAlign = 'left'; c.fillStyle = '#7a6a5a'; c.font = `500 32px ${FONT}`; c.fillText(k, 100, y + 52);
+    c.textAlign = 'right'; c.fillStyle = '#222'; fitText(c, v, 560, 34, '700'); c.fillText(v, W - 100, y + 52);
+    y += 80;
+  }
+  // stamp
+  c.save(); c.translate(W / 2, y + 110); c.rotate(-0.06);
+  c.strokeStyle = '#2E7D32'; c.lineWidth = 6; round(c, -300, -52, 600, 104, 18); c.stroke();
+  c.fillStyle = '#2E7D32'; c.textAlign = 'center'; fitText(c, '✓ ' + T.got, 560, 40, '800'); c.fillText('✓ ' + T.got, 0, 14); c.restore();
+  y += 250;
+  if (show80) {
+    c.fillStyle = '#1B5E20'; c.textAlign = 'center'; const t80 = `Donation exempt under Section 80G · Reg ${s.bank.reg80g}`;
+    fitText(c, t80, W - 160, 28, '600'); c.fillText(t80, W / 2, y); y += 70;
+  }
+  c.fillStyle = '#8E2410'; c.textAlign = 'center'; fitText(c, `🙏 ${T.bless} 🙏`, W - 160, 36, '700'); c.fillText(`🙏 ${T.bless} 🙏`, W / 2, y);
+  footer(c, W, H, 'ಶ್ರೀಶಂಕರಾನಂದಾಮೃತಮ್ · Shankaranandamrutam app');
+  frame(c, W, H);
+  return cv;
+}
+
+function bankText(s) {
+  const b = s.bank || {}, u = s.upi || {};
+  return [
+    'Sri Sadguru Yaragalla Swami Samsthan Math', '',
+    'Devotees who wish to donate to the Math may send it to the account below by cheque / DD / money order / cash.', '',
+    `Account Name: ${b.accName || ''}`, `Account No: ${b.accNo || ''}`, `IFSC: ${b.ifsc || ''}`,
+    bankName(b.ifsc) ? `Bank: ${bankName(b.ifsc)}` : '', u.id ? `UPI ID: ${u.id}` : '', '',
+    'Donations are exempt under Sections 12A and 80G of the Income Tax Act, 1961.',
+    b.reg80g ? `80G Reg ID: ${b.reg80g}` : '', b.csr ? `CSR ID: ${b.csr}` : '', b.darpan ? `Darpan ID: ${b.darpan}` : '', b.trust ? `Trust ID: ${b.trust}` : '',
+    '', `📲 ${APP_LINK}`,
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i > 0)).join('\n');
+}
+
+async function bankPicture(s) {
+  const b = s.bank || {}, W = 1080, H = 1300;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  c.fillStyle = '#FFFDF7'; c.fillRect(0, 0, W, H);
+  await header(c, W, MATH_NAME.kn, 'Bank details for donations');
+  // bank card
+  const g = c.createLinearGradient(60, 340, W - 60, 700); g.addColorStop(0, '#7A1212'); g.addColorStop(0.6, '#B3261E'); g.addColorStop(1, '#D4741A');
+  round(c, 60, 340, W - 120, 380, 34); c.fillStyle = g; c.fill();
+  c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = `600 32px ${FONT}`; c.fillText(bankName(b.ifsc) || 'Bank', 110, 410);
+  c.font = `800 64px ${FONT}`; c.fillText(String(b.accNo || '').replace(/(\d{4})(?=\d)/g, '$1 '), 110, 510);
+  c.globalAlpha = .8; c.font = `600 22px ${FONT}`; c.fillText('ACCOUNT NAME', 110, 570); c.fillText('IFSC', 760, 570); c.globalAlpha = 1;
+  c.font = `700 30px ${FONT}`; wrapLines(c, b.accName || '', 600).slice(0, 3).forEach((l, i) => c.fillText(l, 110, 612 + i * 38));
+  c.fillText(b.ifsc || '', 760, 612);
+  // 80G box
+  round(c, 60, 760, W - 120, 380, 30); c.fillStyle = '#E7F5E9'; c.fill();
+  c.fillStyle = '#F5A623'; c.beginPath(); c.arc(150, 840, 52, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#5A2A10'; c.textAlign = 'center'; c.font = `900 34px ${FONT}`; c.fillText('80G', 150, 852);
+  c.textAlign = 'left'; c.fillStyle = '#1B5E20'; c.font = `800 42px ${FONT}`; c.fillText('Tax exemption', 230, 832);
+  c.font = `500 28px ${FONT}`; c.fillText('Registered under 12A and 80G', 230, 874);
+  [['80G', b.reg80g], ['CSR', b.csr], ['DARPAN', b.darpan], ['TRUST', b.trust]].forEach(([k, v], i) => {
+    const x = 90 + (i % 2) * 460, y = 920 + Math.floor(i / 2) * 104;
+    round(c, x, y, 440, 90, 16); c.fillStyle = '#fff'; c.fill();
+    c.fillStyle = '#5c9a62'; c.font = `500 22px ${FONT}`; c.fillText(k, x + 20, y + 32);
+    c.fillStyle = '#222'; fitText(c, String(v || '—'), 400, 30, '800'); c.fillText(String(v || '—'), x + 20, y + 72);
+  });
+  footer(c, W, H, 'ಶ್ರೀಶಂಕರಾನಂದಾಮೃತಮ್ ಆ್ಯಪ್ · Shankaranandamrutam app');
+  frame(c, W, H);
+  return cv;
+}
+
+// Share or keep a picture: in the app through the phone; on the website as a download.
+function sharePicture(cv, name, text, how) {
+  const png = cv.toDataURL('image/png');
+  if (window.AdminNative && window.AdminNative.shareImage) {
+    const r = window.AdminNative.shareImage(png.split(',')[1], name, text || '', how);
+    if (r === 'saved') toast('Saved to the phone’s Pictures (AdminBhaktaShankar).');
+    else if (r === 'fail') toast('Could not share the picture. Try again.', true);
+    return;
+  }
+  if (how === 'pdf') {
+    const w = window.open('', '_blank');
+    if (w) { w.document.write(`<title>${esc(name)}</title><img src="${png}" style="width:100%;max-width:148mm" onload="print()">`); w.document.close(); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = png; a.download = name + '.png'; a.click();
+  if (how === 'whatsapp' && text) window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  else if (how === 'other' && text && navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Picture downloaded; the text is copied.'));
+}
+
+const WA_SVG = '<svg viewBox="0 0 32 32" width="24" height="24"><path fill="#fff" d="M16 3C9 3 3.3 8.6 3.3 15.6c0 2.4.7 4.7 1.9 6.7L3 29l6.9-2.2c1.9 1 4 1.6 6.1 1.6 7 0 12.7-5.7 12.7-12.7S23 3 16 3zm0 23.1c-1.9 0-3.8-.5-5.4-1.5l-.4-.2-4.1 1.3 1.3-4-.3-.4c-1.1-1.7-1.7-3.6-1.7-5.6C5.4 9.8 10.2 5 16 5s10.6 4.8 10.6 10.6S21.8 26.1 16 26.1zm5.8-7.9c-.3-.2-1.9-.9-2.2-1-.3-.1-.5-.2-.7.2-.2.3-.8 1-1 1.2-.2.2-.4.2-.7.1-.3-.2-1.3-.5-2.5-1.6-.9-.8-1.6-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.5-.6c.2-.2.2-.3.3-.6.1-.2 0-.4 0-.6l-1-2.4c-.3-.6-.5-.5-.7-.5h-.6c-.2 0-.6.1-.9.4-.3.3-1.2 1.1-1.2 2.8s1.2 3.2 1.4 3.5c.2.2 2.4 3.6 5.7 5 .8.3 1.4.6 1.9.7.8.3 1.5.2 2.1.1.6-.1 1.9-.8 2.2-1.5.3-.8.3-1.4.2-1.5-.1-.2-.3-.3-.6-.4z"/></svg>';
+
+// A picture with WhatsApp + Other (and optionally PDF / Save) under it, in the form dialog.
+async function pictureView(title, cv, name, text, extra, note) {
+  const f = $('#dlgForm');
+  f.innerHTML = `<h2>${esc(title)}</h2>${note ? `<p class="okline">${esc(note)}</p>` : ''}
+    <div class="picwrap"><img class="pic" src="${cv.toDataURL('image/png')}" alt=""></div>
+    <div class="sharebar"><button type="button" class="wab" data-how="whatsapp"><span class="lg">${WA_SVG}</span><span class="tx">SHARE</span></button>
+      <button type="button" class="ob" data-how="other">↗ Other</button></div>
+    ${extra.length ? `<div class="sharebar">${extra.map(([h, l]) => `<button type="button" class="ob" data-how="${h}">${l}</button>`).join('')}</div>` : ''}
+    <div class="buttons"><button value="cancel" formnovalidate>Close</button></div>`;
+  f.oninput = null;
+  f.onsubmit = ev => { if (!(ev.submitter && ev.submitter.value === 'cancel')) ev.preventDefault(); };
+  $$('[data-how]', f).forEach(b => { b.onclick = () => sharePicture(cv, name, text, b.dataset.how); });
+  $('#dlg').showModal();
+}
+
+async function receiptView(x, s, preview) {
+  s = s || await cload('seva.json');
+  const cv = await receiptPicture(x, s);
+  const text = `🧾 ${RC_WORDS[x.lang]?.title || RC_WORDS.kn.title} ${x.receipt || ''} · ₹${x.amount}\n📲 ${APP_LINK}`;
+  await pictureView(preview ? 'Receipt preview (sample)' : `Receipt ${x.receipt || ''}`, cv, `receipt-${x.receipt || 'preview'}`, text,
+    [['pdf', '⬇ PDF'], ['save', '🖼 Save picture']],
+    preview ? 'This is how devotees see their receipt.' : '✓ Receipt given. The devotee is told and sees this in their app.');
+}
+
+async function bankShareView(s) {
+  const cv = await bankPicture(s);
+  await pictureView('Bank share preview', cv, 'bank-details', bankText(s), [['save', '🖼 Save picture']],
+    'Devotees share this picture with the text below it from the Bank tab.');
+  $('.picwrap', $('#dlgForm')).insertAdjacentHTML('afterend', `<pre class="sharetext">${esc(bankText(s))}</pre>`);
 }

@@ -200,18 +200,39 @@ function csv(rows) {
   a.click();
 }
 
+// A devotee who fixes a wrong UPI number sends a new entry; the old one stays. Same name, seva and amount,
+// both waiting, a different number, sent within 3 days: the later one is the correction.
+const tms = t => (t?.toMillis ? t.toMillis() : t?.toDate ? t.toDate().getTime() : t?.seconds ? t.seconds * 1000 : Date.parse(t) || 0);
+function utrFixes(pending) {
+  const newer = {}, older = {}, key = x => [String(x.name || '').trim().toLowerCase(), x.seva, x.amount].join('|');
+  const groups = {};
+  pending.forEach(x => (groups[key(x)] = groups[key(x)] || []).push(x));
+  Object.values(groups).forEach(g => {
+    g.sort((a, b) => tms(a.t) - tms(b.t));
+    for (let i = 1; i < g.length; i++) {
+      const a = g[i - 1], b = g[i];
+      if (a.upiRef !== b.upiRef && tms(b.t) - tms(a.t) < 3 * 864e5 && !older[a.id]) { older[a.id] = b; newer[b.id] = a; }
+    }
+  });
+  return { newer, older };
+}
+
 async function drawSevaPay() {
   const all = P.data.seva = await load('seva_payments');
   const by = s => all.filter(x => x.status === s);
   const rows = by(P.tab.sevapay);
+  const fix = utrFixes(by('pending'));
   host('sevapay').innerHTML = userLine() + tabs('sevapay', [['pending', 'Pending', by('pending').length], ['received', 'Received', by('received').length], ['notfound', 'Not found', by('notfound').length]])
     + `<div class="row"><span class="soft" style="flex:1">Check each UPI reference in the bank app, then tap Received or Not found. Only that devotee is told.</span><button data-csv>⬇ CSV</button></div>`
-    + `<div class="list">${rows.map(x => `<div class="card" data-id="${esc(x.id)}"><div class="body">
-        <h4>${esc(x.sevaName || x.seva)} · ₹${esc(x.amount)}</h4>
-        <div class="meta"><span>${esc(x.name)}</span><span>UPI ref <b>${esc(x.upiRef)}</b></span><span>${esc(when(x.t))}</span>
-          <span>${LANG_NAME[x.lang] || ''}</span>${x.receipt ? `<span>🧾 ${esc(x.receipt)}</span>` : ''}${told(x)}</div></div>
+    + `<div class="list">${rows.map(x => { const nw = fix.newer[x.id], od = fix.older[x.id]; return `<div class="card${od ? ' older' : ''}" data-id="${esc(x.id)}"><div class="body">
+        <h4>${esc(x.sevaName || x.seva)} · ₹${esc(x.amount)} ${nw ? '<span class="tagc">🔁 UTR corrected</span>' : ''}${od ? '<span class="tago">older</span>' : ''}</h4>
+        <div class="meta"><span>${esc(x.name)}</span><span>UPI ref <b>${od ? `<s>${esc(x.upiRef)}</s>` : esc(x.upiRef)}</b></span><span>${esc(when(x.t))}</span>
+          <span>${LANG_NAME[x.lang] || ''}</span>${x.receipt ? `<span>🧾 ${esc(x.receipt)}</span>` : ''}${told(x)}</div>
+        ${nw ? `<div class="hint">Replaces ${esc(nw.upiRef)} sent at ${esc(when(nw.t))}</div>` : ''}
+        ${od ? `<div class="hint">The same devotee sent a newer UPI number (${esc(od.upiRef)}) for this seva. Check the newer one first; this one will most likely be “Not found”.</div>` : ''}</div>
       <div class="actions">${x.status === 'pending' ? '<button class="primary" data-ok>✓ Received → receipt</button><button class="danger" data-nf>✗ Not found</button>'
-        : (x.toldAt && !x.told) ? '<button data-retell>Tell again</button>' : ''}</div></div>`).join('') || '<div class="empty">Nothing here.</div>'}</div>`;
+        : x.status === 'received' ? `<button data-rc>🧾 Receipt</button>${(x.toldAt && !x.told) ? '<button data-retell>Tell again</button>' : ''}`
+        : (x.toldAt && !x.told) ? '<button data-retell>Tell again</button>' : ''}</div></div>`; }).join('') || '<div class="empty">Nothing here.</div>'}</div>`;
   wireUser('sevapay'); wireTabs('sevapay');
   $('[data-csv]', host('sevapay')).onclick = () => csv(rows);
   $$('.card[data-id]', host('sevapay')).forEach(card => {
@@ -222,7 +243,9 @@ async function drawSevaPay() {
       const r = await nextReceipt(x.id);
       await startForm('seva', { id: x.id }, `receipt ${r}`);
       privShow('sevapay');
+      await receiptView({ ...x, status: 'received', receipt: r, receivedAt: new Date() });
     });
+    if (b('[data-rc]')) b('[data-rc]').onclick = () => guard(() => receiptView(x));
     if (b('[data-nf]')) b('[data-nf]').onclick = () => guard(async () => {
       if (!confirm(`No payment with UPI reference ${x.upiRef}? The devotee is asked to check it and send it again.`)) return;
       await answer('seva_payments', x.id, { status: 'notfound', checkedAt: serverTimestamp() }, 'seva', 'not found');
