@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "sevas": [
   {
    "id": "panchamruta",
@@ -173,5 +173,5 @@
   "trust": "CD NO GKK D 1055"
  },
  "changed": "",
- "receipt80g": true
+ "receipt80g": false
 }
