@@ -1,9 +1,16 @@
 {
- "version": 3,
+ "version": 4,
  "amount": 5001,
  "showFeed": true,
  "blocked": [],
  "booked": [
+  {
+   "date": "2026-12-29",
+   "show": true,
+   "notify": false,
+   "title": "Gokak",
+   "by": "Advaith"
+  },
   {
    "date": "2026-12-30",
    "show": true,
