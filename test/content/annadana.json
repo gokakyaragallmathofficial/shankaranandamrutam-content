@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "amount": 5001,
  "showFeed": true,
  "blocked": [],
@@ -10,6 +10,13 @@
    "notify": false,
    "title": "Advaith Math",
    "by": "Kavya Math"
+  },
+  {
+   "date": "2026-12-31",
+   "show": true,
+   "notify": false,
+   "title": "Kaustubh",
+   "by": "Kaustubh"
   }
  ]
 }
