@@ -487,7 +487,7 @@ async function drawSeva(force) {
     <div class="list">${s.sevas.map((x, i) => `<div class="card seva" data-i="${i}">
       <div class="num">${esc(x.icon || '🙏')}</div>
       <div class="body"><h4>${esc(x.name?.kn)}</h4><div class="meta"><span>${esc(x.name?.en)}</span><span><b>₹${esc(x.amount)}</b></span>${x.archived ? '<span>removed</span>' : ''}</div>
-      <div class="meta"><span class="fstate${sevaDays(x).length ? '' : ' on'}">${esc(daysText(x))}</span>${whenText(x) ? `<span>🕖 ${esc(whenText(x))}</span>` : ''}</div></div>
+      <div class="meta"><span class="fstate${sevaDays(x).length ? '' : ' on'}">${esc(daysText(x))}</span>${whenText(x) ? `<span>🕖 ${esc(whenText(x))}</span>` : ''}${x.group ? `<span>📂 ${esc(typeof x.group === 'string' ? x.group : x.group.en || x.group.kn)}</span>` : ''}${x.featured ? '<span class="fstate on">⭐ highlighted</span>' : ''}</div></div>
       <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : `<button data-edit>Edit</button>
         <button data-up ${i === 0 ? 'disabled' : ''}>▲</button><button data-down ${i === s.sevas.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="danger" data-del>Remove</button>`}</div></div>`).join('')}</div>`;
@@ -531,6 +531,9 @@ function sevaForm(s, i) {
     <fieldset class="four"><legend>Days this seva is done <span class="hint">(none ticked = every day)</span></legend>
       <div class="days">${WEEK.map(([k, n]) => `<label class="day"><input type="checkbox" name="day.${k}" ${sevaDays(x).includes(k) ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>
     ${four('when', 'When it\'s done (optional: all 4 or none), like “7 am, during Guru puja”', typeof x.when === 'string' ? sameFour(x.when) : x.when)}
+    ${four('group', 'Group (optional: all 4 or none), like “Abhisheka” — sevas with the same group are listed together', typeof x.group === 'string' ? sameFour(x.group) : x.group)}
+    <label class="check"><input type="checkbox" name="featured" ${x.featured ? 'checked' : ''}> Highlight at the top of the Seva list <span class="hint">(one seva only, like Annadana)</span></label>
+    ${four('note4', 'Short line on the highlighted card (optional: all 4 or none)', x.note4)}
     <label>Payment note <span class="hint">(shown in the devotee's UPI app; English letters)</span><input type="text" name="note" maxlength="50" value="${esc(x.note || '')}"></label>`,
   f => {
     const g = n => (f.elements[n]?.value || '').trim();
@@ -543,6 +546,12 @@ function sevaForm(s, i) {
     const w = readFour(f, 'when'), wn = LANGS4.filter(([l]) => w[l]).length;
     if (wn && wn < 4) return `“When it's done” is needed in all 4 languages, or leave all 4 empty (missing: ${missing4(w).join(', ')}).`;
     if (wn) y.when = w; else delete y.when;
+    for (const [k, label] of [['group', 'The group'], ['note4', 'The highlighted-card line']]) {
+      const v = readFour(f, k), n = LANGS4.filter(([l]) => v[l]).length;
+      if (n && n < 4) return `${label} is needed in all 4 languages, or leave all 4 empty (missing: ${missing4(v).join(', ')}).`;
+      if (n) y[k] = v; else delete y[k];
+    }
+    if (f.elements.featured?.checked) y.featured = true; else delete y.featured;
     if (!(y.amount > 0)) return 'Give the amount in whole rupees.';
     if (!y.note) y.note = y.name.en;
     if (i < 0) {
@@ -550,6 +559,7 @@ function sevaForm(s, i) {
       while (d.sevas.some(z => z.id === id)) id += '_2';
       y.id = id; d.sevas.push(y);
     } else d.sevas[i] = y;
+    if (y.featured) d.sevas.forEach(z => { if (z !== y && z.featured) delete z.featured; });
     if (JSON.stringify(d) === JSON.stringify(s)) return 'Nothing has changed.';
     guard(() => saveFile('seva.json', d, `Seva: ${i >= 0 ? 'edit' : 'add'} ${y.name.en}`, 'Save this seva to the app?'));
     return '';

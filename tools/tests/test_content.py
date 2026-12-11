@@ -129,6 +129,8 @@ class ContentForms(unittest.TestCase):
         self.assertEqual(run(lambda d: (d['sevas'][0].update(days=['mon', 'Thursday'],
                                                              when={'kn': 'ಬೆಳಿಗ್ಗೆ 7', 'mr': 'सकाळी ७', 'hi': 'सुबह 7', 'en': '7 am'}),
                                          d.update(receipt80g=True))), 0)
+        self.assertNotEqual(run(lambda d: [x.update(featured=True) for x in d['sevas'][:2]]), 0)
+        self.assertNotEqual(run(lambda d: d['sevas'][0].update(group={'kn': 'ಅಭಿಷೇಕ'})), 0)
         saved = self.book('seva.json')
         self.assertEqual(saved['sevas'][0]['days'], ['mon', 'Thursday'])
         self.assertTrue(saved['receipt80g'])

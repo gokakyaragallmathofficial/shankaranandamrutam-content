@@ -421,6 +421,14 @@ def check_file(name, data):
                 filled = [l for l in LANGS if str((when or {}).get(l, '')).strip()]
                 if filled and len(filled) < len(LANGS):
                     raise Fail(f'Seva "{names.get("kn")}": "when it\'s done" is needed in all 4 languages, or none.')
+            for k in ('group', 'note4'):
+                v = s.get(k)
+                if v is not None and not isinstance(v, str):
+                    filled = [l for l in LANGS if str((v or {}).get(l, '')).strip()]
+                    if filled and len(filled) < len(LANGS):
+                        raise Fail(f'Seva "{names.get("kn")}": "{k}" is needed in all 4 languages, or none.')
+        if sum(1 for s in sevas if s.get('featured')) > 1:
+            raise Fail('Only one seva can be highlighted at the top.')
         if 'receipt80g' in data and not isinstance(data['receipt80g'], bool):
             raise Fail('The 80G receipt switch must be on or off.')
         if data.get('receipt80g') and not str(data.get('bank', {}).get('reg80g', '')).strip():
