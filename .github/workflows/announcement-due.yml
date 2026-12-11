@@ -1,0 +1,44 @@
+# Runs by itself every 15 minutes (also Actions → Announcement: Scheduled → Run workflow).
+# Posts scheduled for later appear in the app when their time comes, with their notification.
+name: "Announcement: Scheduled"
+run-name: "Scheduled posts${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 'Leave blank (used by the admin dashboard)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: announcement-due
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      max-parallel: 1
+      matrix:
+        target: [live, test]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Announcement: Scheduled (${{ matrix.target }})"
+        env:
+          TARGET: ${{ matrix.target }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: python tools/announcements.py due

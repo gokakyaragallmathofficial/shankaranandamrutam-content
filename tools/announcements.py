@@ -60,6 +60,19 @@ NOTICE_DAYS_DEFAULT = 14    # a notice with no "Show until" date
 KINDS = ('event', 'notice')
 
 
+def publish_time(a):
+    try:
+        return datetime.datetime.fromisoformat(a['publish_at']) if a.get('publish_at') else None
+    except ValueError:
+        return None
+
+
+def waiting(a, at=None):
+    """Scheduled for later and not shown yet."""
+    t = publish_time(a)
+    return bool(t and t > (at or now()))
+
+
 def kind(a):
     """📅 event or 📢 notice. Old posts (no "type"): an event date makes it an event."""
     t = a.get('type')
@@ -89,7 +102,7 @@ def until(a):
         except ValueError:
             pass
     days = a.get('days')
-    sent = sent_at(a) or day_start(a.get('sent')) or now()
+    sent = publish_time(a) or sent_at(a) or day_start(a.get('sent')) or now()  # a scheduled post counts from when it appears
     legacy = sent + datetime.timedelta(days=days) if isinstance(days, int) and days > 0 else None
     if kind(a) == 'event' and day_start(a.get('date')):
         last = a.get('end_date') if (a.get('end_date') or '') > a['date'] and day_start(a.get('end_date')) else a['date']
@@ -225,6 +238,24 @@ def check_extra(text):
         out['place'] = v
     if x.get('end_now'):
         out['end_now'] = True
+    if x.get('renotify'):
+        out['renotify'] = True
+    if x.get('publish_now'):
+        out['publish_now'] = True
+    if 'publish_at' in x:
+        v = (x['publish_at'] or '').strip()
+        if v:
+            try:
+                t = datetime.datetime.fromisoformat(v)
+            except ValueError:
+                raise Fail(f'"Post at" {v} is not a date and time.')
+            t = (t.replace(tzinfo=IST) if t.tzinfo is None else t.astimezone(IST)).replace(second=0, microsecond=0)
+            if t <= now():
+                raise Fail('"Post at" has already passed; choose a later time or post now.')
+            if t > now() + datetime.timedelta(days=60):
+                raise Fail('"Post at" is more than 60 days away.')
+            v = t.isoformat()
+        out['publish_at'] = v
     if 'extend_days' in x:
         if not isinstance(x['extend_days'], int) or not 1 <= x['extend_days'] <= 90:
             raise Fail('Extend must be 1 to 90 days.')
@@ -258,7 +289,7 @@ def check_id(text):
 
 
 def feed_item(a):
-    sent = sent_at(a) or (day_start(a.get('sent')) or now()) + datetime.timedelta(hours=12)
+    sent = publish_time(a) or sent_at(a) or (day_start(a.get('sent')) or now()) + datetime.timedelta(hours=12)
     item = {'kind': 'announcement', 'id': a['id'], 'title': a.get('title', ''),
             'message': a.get('message', ''), 'date': a.get('date', ''),
             'image': a.get('image', ''), 'time': ms(sent), 'until': ms(until(a))}
@@ -321,7 +352,7 @@ def seq():
 
 def live_feed(at=None):
     at = at or now()
-    items = [feed_item(a) for a in load('items') if until(a) >= at]
+    items = [feed_item(a) for a in load('items') if until(a) >= at and not waiting(a, at)]
     items.sort(key=lambda i: i['time'], reverse=True)
     return items
 
@@ -376,28 +407,41 @@ NEW_EVENT_PREFIX = '📅 ಹೊಸ ಕಾರ್ಯಕ್ರಮ: '
 NOTICE_PREFIX = '📢 '
 
 
-def notify_new(a, edited=False):
-    import requests
-    left = int((until(a) - now()).total_seconds())
+# Data-only pushes let the app obey its switches (Events / Notices) even when it is closed (9.32+).
+# Older apps only show pushes that carry a "notification" block, so live keeps that until 9.32 is out.
+DATA_ONLY_TARGETS = ('test',)
+
+
+def photo_url(name):
+    import urllib.parse
+    return f'https://raw.githubusercontent.com/{REPO}/main/{PHOTO_DIR}/{urllib.parse.quote(name)}' if name else ''
+
+
+def build_push(a, edited=False, at=None):
+    left = int((until(a) - (at or now())).total_seconds())
     prefix = EDITED_PREFIX if edited else (NEW_EVENT_PREFIX if kind(a) == 'event' else NOTICE_PREFIX)
-    title = prefix + a['title']
-    notification = {'title': short(title, 300), 'body': short(a['message'])}
-    if a.get('image'):
-        notification['image'] = f'https://raw.githubusercontent.com/{REPO}/main/{PHOTO_DIR}/{requests.utils.quote(a["image"])}'
-    msg = {
-        'topic': topic(),
-        'notification': notification,
-        'data': {'type': 'announcement', 'announcement': a['id'], 'date': a.get('date', ''),
-                 'image': a.get('image', ''), 'kind': kind(a), 'until': str(ms(until(a))),
-                 'days': str(a['days']) if isinstance(a.get('days'), int) and a['days'] > 0 else ''},
-        'android': {'priority': 'high',
-                    # 9.31+ has an "events" channel; older apps fall back to their default channel.
-                    'notification': {'channel_id': 'events' if kind(a) == 'event' else 'announcements',
-                                     'tag': a['id'], 'click_action': OPEN},
-                    # Phones that were off the whole time don't get it after it has ended.
-                    'ttl': f'{max(60, min(left, 2419200))}s'},
-    }
-    if not send(msg):
+    title, body = short(prefix + a['title'], 300), short(a['message'])
+    data = {'type': 'announcement', 'announcement': a['id'], 'date': a.get('date', ''),
+            'image': a.get('image', ''), 'kind': kind(a), 'until': str(ms(until(a))),
+            'days': str(a['days']) if isinstance(a.get('days'), int) and a['days'] > 0 else ''}
+    android = {'priority': 'high', 'ttl': f'{max(60, min(left, 2419200))}s'}
+    msg = {'topic': topic(), 'data': data, 'android': android}
+    if target() in DATA_ONLY_TARGETS:
+        data.update({'title': title, 'body': body, 'image': photo_url(a.get('image', '')),
+                     'edited': 'true' if edited else ''})
+    else:
+        notification = {'title': title, 'body': body}
+        if a.get('image'):
+            notification['image'] = photo_url(a['image'])
+        msg['notification'] = notification
+        # 9.31+ has an "events" channel; older apps fall back to their default channel.
+        android['notification'] = {'channel_id': 'events' if kind(a) == 'event' else 'announcements',
+                                   'tag': a['id'], 'click_action': OPEN}
+    return msg
+
+
+def notify_new(a, edited=False):
+    if not send(build_push(a, edited)):
         raise Fail('Saved and shown in the app, but the notification could not be sent.')
 
 
@@ -435,7 +479,9 @@ def create():
     days = check_days(env('SHOW_DAYS'))
     photo = check_photo(env('PHOTO'))
     extra = check_extra(env('EXTRA'))
-    extra.pop('end_now', None); extra.pop('extend_days', None)
+    for k in ('end_now', 'extend_days', 'renotify', 'publish_now'):
+        extra.pop(k, None)
+    later = extra.get('publish_at')
     if extra.get('type') == 'event' and not date:
         raise Fail('An event needs its event date.')
     attend = truthy('ATTEND')
@@ -460,7 +506,9 @@ def create():
             a['attend'] = True
         if show_count:
             a['show_count'] = True
-        a.update(extra)
+        a.update({k: v for k, v in extra.items() if v != ''})
+        if later:
+            a['notify_later'] = notify  # the notification goes out when it appears
         if extra.get('type'):
             a.pop('days', None)  # the new forms end by dates, not by "Show for (days)"
         apply_kind(a)
@@ -473,17 +521,22 @@ def create():
     aid, sha = save_with_retry(apply, lambda aid: f'Announcement create: {aid}' + ('' if notify else ' (no notification)'),
                                [f'{root()}announcements'])
     publish_feed()
-    if notify:
+    if notify and not later:
         notify_new(created)
     say(f'**ID:** `{aid}`')
     say(f'**Title:** {title}')
+    if later:
+        say(f'**Scheduled:** appears {publish_time(created).strftime("%d %b %Y, %I:%M %p")}'
+            + (' with its notification' if notify else ' (no notification)'))
     say(f'**Kind:** {"📅 Event" if kind(created) == "event" else "📢 Notice"}')
     say(f'**Shown until:** {until(created).strftime("%d %b %Y, %I:%M %p")}')
     if date:
         say(f'**Event date:** {date} (reminders a week and a day before, 8 am)')
     say(f'**Target:** {target()}')
-    say('**Notification:** ' + ('sent' if notify else 'not sent (saved silently; it is in the app)'))
-    finish_ok(f'Announcement sent: {aid}' if notify else f'Announcement saved without notification: {aid}', id=aid)
+    if not later:
+        say('**Notification:** ' + ('sent' if notify else 'not sent (saved silently; it is in the app)'))
+    finish_ok(f'Announcement scheduled: {aid}' if later else f'Announcement sent: {aid}' if notify
+              else f'Announcement saved without notification: {aid}', id=aid)
 
 
 def edit():
@@ -509,6 +562,7 @@ def edit():
     firebase()
     changes = []
     old_date = {}
+    due_now = {}
 
     def apply():
         p = path_of('items', aid)
@@ -571,6 +625,13 @@ def edit():
         if extra.get('end_now'):
             a['ended'] = now().isoformat(timespec='seconds')
             changes.append('ended now')
+        if 'publish_at' in extra and waiting(a):
+            if extra['publish_at']:
+                a['publish_at'] = extra['publish_at']; changes.append(f'post at → {extra["publish_at"][:16]}')
+        if extra.get('publish_now') and waiting(a):
+            a['publish_at'] = now().isoformat(timespec='seconds'); changes.append('posted now')
+            due_now['notify'] = a.get('notify_later', False)
+            a['announced'] = True
         if kind(a) == 'event' and not a.get('date'):
             raise Fail('An event needs its event date. Set one, or change the kind to 📢 Notice.')
         apply_kind(a)
@@ -578,8 +639,12 @@ def edit():
             a.pop('show_count', None)
         if a.get('attend') and not a.get('date'):
             raise Fail('The "🙋 I\'ll attend" button needs an event date. Set a date or turn the button off.')
-        if not changes:
+        if not changes and not (notify and extra.get('renotify')):
             raise Fail('Nothing to change: every field was blank or the same as now.')
+        if notify and waiting(a):
+            raise Fail('This post is scheduled; it is notified when it appears. Untick "Notify again".')
+        if not changes:
+            changes.append('notified again')
         if notify and until(a) < now():
             raise Fail('This announcement has already ended, so "Notify again" cannot send it. '
                        'Extend it or change its dates to bring it back, or untick "Notify again".')
@@ -595,7 +660,9 @@ def edit():
     if old_date.get('date', '') != a.get('date', '') or extra.get('end_now'):
         nudge('removed' if extra.get('end_now') else 'changed', aid)  # phones re-plan the event reminders now
     if notify:
-        notify_new(a, edited=True)
+        notify_new(a, edited=not extra.get('renotify') or len(changes) > 1)
+    if due_now.get('notify'):
+        notify_new(a)
     say(f'**ID:** `{aid}`')
     say('**Changed:** ' + ', '.join(changes))
     end = until(a)
@@ -709,6 +776,36 @@ def attend_counts():
     finish_ok(f'Counts updated for {n} announcements')
 
 
+def due():
+    """Every 15 minutes: scheduled posts whose time has come appear in the app, with their notification."""
+    t = now()
+    ready = [a for a in load('items') if publish_time(a) and not waiting(a, t) and not a.get('announced')]
+    if not ready:
+        finish_ok(f'Nothing scheduled is due ({target()})')
+        return
+    firebase()
+    ids = {a['id'] for a in ready}
+
+    def apply():
+        n = 0
+        for a in load('items'):
+            if a['id'] in ids and not a.get('announced'):
+                a['announced'] = True
+                write_json(path_of('items', a['id']), a)
+                n += 1
+        if n:
+            bump()
+        return n
+
+    save_with_retry(apply, f'Scheduled posts appear: {", ".join(sorted(ids))}', [f'{root()}announcements'])
+    publish_feed()
+    for a in ready:
+        if a.get('notify_later') and until(a) >= t:
+            notify_new(a)
+        say(f'- `{a["id"]}` {a.get("title", "")} is now in the app' + (' (notified)' if a.get('notify_later') else ''))
+    finish_ok(f'{len(ready)} scheduled posts appeared ({target()})')
+
+
 def sync():
     """Rewrites the feed from the saved files (repairs a feed that failed to update)."""
     items = publish_feed()
@@ -745,7 +842,7 @@ def migrate():
 
 if __name__ == '__main__':
     actions = {'create': create, 'edit': edit, 'archive': archive, 'list': listing,
-               'sync': sync, 'migrate': migrate, 'attend': attend_counts}
+               'sync': sync, 'migrate': migrate, 'attend': attend_counts, 'due': due}
     if len(sys.argv) < 2 or sys.argv[1] not in actions:
         sys.exit('Usage: announcements.py ' + '|'.join(actions))
     run(actions[sys.argv[1]])

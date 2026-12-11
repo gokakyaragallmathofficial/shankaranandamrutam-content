@@ -130,6 +130,41 @@ class AnnouncementRules(unittest.TestCase):
         e = A.apply_kind({'type': 'event', 'date': '2026-12-23', 'show_until': '2026-12-30', 'place': ''})
         self.assertNotIn('show_until', e); self.assertNotIn('place', e)
 
+    def test_scheduled_waits(self):
+        later = (A.now() + datetime.timedelta(hours=2)).isoformat()
+        a = {'id': '20261209-133000', 'type': 'notice', 'publish_at': later}
+        self.assertTrue(A.waiting(a))
+        self.assertFalse(A.waiting(a, A.now() + datetime.timedelta(hours=3)))
+        self.assertFalse(A.waiting({'id': '20261209-133000'}))
+        # a scheduled notice counts its 2 weeks from when it appears, and the app sees that time
+        p = datetime.datetime(2026, 12, 13, 8, 0, tzinfo=IST)
+        n = {'id': '20261211-100000', 'type': 'notice', 'publish_at': p.isoformat()}
+        self.assertEqual(A.until(n), p + datetime.timedelta(days=14))
+        self.assertEqual(A.feed_item(dict(n, title='t', message='m'))['time'], A.ms(p))
+        x = A.check_extra('{"publish_at": "%s"}' % (A.now() + datetime.timedelta(days=1)).strftime('%Y-%m-%dT%H:%M'))
+        self.assertTrue(x['publish_at'].endswith('+05:30'))
+        for bad in ('{"publish_at": "2020-01-01T10:00"}', '{"publish_at": "2099-01-01T10:00"}', '{"publish_at": "soon"}'):
+            with self.assertRaises(Fail):
+                A.check_extra(bad)
+
+    def test_push_live_keeps_notification_test_is_data_only(self):
+        a = {'id': '20261209-133000', 'type': 'event', 'date': '2099-12-23', 'title': 'Bhajane', 'message': 'Come', 'image': 'p 1.jpg'}
+        os.environ['TARGET'] = 'live'
+        m = A.build_push(a)
+        self.assertEqual(m['notification']['title'], A.NEW_EVENT_PREFIX + 'Bhajane')
+        self.assertEqual(m['android']['notification']['channel_id'], 'events')
+        self.assertEqual(m['data']['kind'], 'event')
+        os.environ['TARGET'] = 'test'
+        try:
+            m = A.build_push(dict(a, type='notice', date=''), edited=True)
+            self.assertNotIn('notification', m)
+            self.assertEqual(m['data']['title'], A.EDITED_PREFIX + 'Bhajane')
+            self.assertEqual(m['data']['body'], 'Come')
+            self.assertTrue(m['data']['image'].endswith('/announcements/p%201.jpg'))
+            self.assertEqual((m['data']['kind'], m['data']['edited']), ('notice', 'true'))
+        finally:
+            os.environ['TARGET'] = 'live'
+
     def test_feed_item_has_edit_time(self):
         it = A.feed_item({'id': '20261209-133000', 'title': 't', 'message': 'm',
                           'edited': '2026-12-10T09:15:00+05:30'})

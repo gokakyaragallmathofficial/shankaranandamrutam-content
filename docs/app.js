@@ -298,7 +298,7 @@ const keepOf = a => (Number.isInteger(a.keep_after) && a.keep_after >= 0 && a.ke
 /** When it leaves the app: the same rule as tools/announcements.py until(). */
 function until(a) {
   if (a.ended && !isNaN(Date.parse(a.ended))) return Date.parse(a.ended);
-  const sent = sentAt(a);
+  const sent = a.publish_at && !isNaN(Date.parse(a.publish_at)) ? Date.parse(a.publish_at) : sentAt(a);
   const legacy = Number.isInteger(a.days) && a.days > 0 ? sent + a.days * DAY : null;
   if (kindOf(a) === 'event' && dayStart(a.date) !== null) {
     const last = a.end_date && a.end_date > a.date && dayStart(a.end_date) !== null ? a.end_date : a.date;
@@ -310,6 +310,7 @@ function until(a) {
   if (a.type === 'notice') return sent + 14 * DAY;
   return (dayStart(a.sent) ?? sent) + 31 * DAY;
 }
+const waiting = (a, at = Date.now()) => !!(a.publish_at && Date.parse(a.publish_at) > at);
 const ymdIST = t => new Date(t + 5.5 * 3600e3).toISOString().slice(0, 10);
 const addDays = (ymd, n) => ymdIST(Date.parse(ymd + 'T12:00:00+05:30') + n * DAY);
 const shortDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
@@ -344,8 +345,9 @@ async function loadAnn() {
   const now = Date.now();
   S.ann = {
     seq: state.seq || 0,
-    live: items.filter(a => until(a) >= now),
-    ended: items.filter(a => until(a) < now),
+    live: items.filter(a => until(a) >= now && !waiting(a, now)),
+    scheduled: items.filter(a => waiting(a, now)).sort((x, y) => Date.parse(x.publish_at) - Date.parse(y.publish_at)),
+    ended: items.filter(a => until(a) < now && !waiting(a, now)),
     archived,
   };
   S.photos = photos.filter(f => PHOTO_EXT.test(f.name)).map(f => f.name);
@@ -366,12 +368,12 @@ async function freshAnn() {
 
 function drawAnn() {
   if (!S.ann) return;
-  for (const t of ['live', 'ended', 'archived']) $(`#annTabs [data-tab=${t}] span`).textContent = `(${S.ann[t].length})`;
+  for (const t of ['live', 'scheduled', 'ended', 'archived']) $(`#annTabs [data-tab=${t}] span`).textContent = `(${S.ann[t].length})`;
   $$('#annTabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   const rows = S.ann[S.tab];
   const list = $('#annList');
   if (!rows.length) {
-    list.innerHTML = `<div class="empty">${{ live: 'No live announcements.', ended: 'No ended announcements.', archived: 'Nothing archived.' }[S.tab]}</div>`;
+    list.innerHTML = `<div class="empty">${{ live: 'No live announcements.', scheduled: 'Nothing scheduled.', ended: 'No ended announcements.', archived: 'Nothing archived.' }[S.tab]}</div>`;
     return;
   }
   list.innerHTML = rows.map(a => {
@@ -381,11 +383,14 @@ function drawAnn() {
     const cd = ev && S.tab === 'live' ? countdown(a.date) : '';
     const chips = `<div class="kchips"><span class="kchip ${ev ? 'ev' : 'an'}">${ev ? '📅 Event' : '📢 Notice'}</span>`
       + (ev ? `<span class="kchip dt">${esc(shortDate(a.date))}${a.end_date && a.end_date > a.date ? ' – ' + esc(shortDate(a.end_date)) : ''}${a.event_time ? ' · ' + esc(to12(a.event_time)) : ''}</span>` : '')
-      + (cd ? `<span class="kchip cd">${esc(cd)}</span>` : '') + '</div>';
+      + (cd ? `<span class="kchip cd">${esc(cd)}</span>` : '')
+      + (S.tab === 'live' && !ev && until(a) - Date.now() < 2 * DAY
+        ? `<span class="kchip soon">${ymdIST(until(a)) === ymdIST(Date.now()) ? 'Ends today' : 'Ends tomorrow'}</span>` : '') + '</div>';
     const meta = [
       `<span>ID <b>${esc(a.id)}</b></span>`,
       `<span>Sent ${esc(fmtTime(sentAt(a)))}</span>`,
       a.place ? `<span>📍 ${esc(a.place)}</span>` : '',
+      S.tab === 'scheduled' ? `<span>⏰ Appears ${esc(fmtTime(Date.parse(a.publish_at)))}${a.notify_later ? ' with notification' : ''}</span>` : '',
       S.tab === 'archived' ? `<span>Archived ${esc((a.archived || '').slice(0, 10))}${a.archived_by ? ' by ' + esc(a.archived_by) : ''}</span>`
         : `<span>${S.tab === 'ended' ? 'Ended' : 'Ends'} ${esc(fmtTime(until(a)))}</span>`,
       a.edited ? `<span>✏️ Edited ${esc(fmtTime(Date.parse(a.edited)))}${a.edited_by ? ' by ' + esc(a.edited_by) : ''}</span>` : '',
@@ -393,7 +398,9 @@ function drawAnn() {
     const att = a.attend ? attendLine(a) : '';
     const btns = S.tab === 'archived' ? '' : `<div class="actions">
         <button data-edit="${esc(a.id)}">Edit</button>
-        ${!ev ? `<button data-extend="${esc(a.id)}">＋ Extend 1 week</button>` : ''}
+        ${S.tab === 'scheduled' ? `<button data-postnow="${esc(a.id)}">Post now</button>` : ''}
+        ${ev && S.tab === 'live' ? `<button data-renotify="${esc(a.id)}">Notify again</button>` : ''}
+        ${!ev && S.tab !== 'scheduled' ? `<button data-extend="${esc(a.id)}">＋ Extend 1 week</button>` : ''}
         ${S.tab === 'live' ? `<button class="danger" data-endnow="${esc(a.id)}">End now</button>` : ''}
         <button class="danger" data-remove="${esc(a.id)}">Remove</button></div>`;
     return `<div class="card ann ${ev ? 'ev' : 'an'}">${img}<div class="body">${chips}<h4>${esc(a.title)}</h4>
@@ -404,6 +411,8 @@ function drawAnn() {
   $$('[data-remove]', list).forEach(b => b.onclick = () => guard(() => removeAnn(b.dataset.remove)));
   $$('[data-extend]', list).forEach(b => b.onclick = () => guard(() => quickAnn(b.dataset.extend, 'extend')));
   $$('[data-endnow]', list).forEach(b => b.onclick = () => guard(() => quickAnn(b.dataset.endnow, 'end')));
+  $$('[data-renotify]', list).forEach(b => b.onclick = () => guard(() => quickAnn(b.dataset.renotify, 'notify')));
+  $$('[data-postnow]', list).forEach(b => b.onclick = () => guard(() => quickAnn(b.dataset.postnow, 'postnow')));
 }
 
 /** Admin only: the devotees' "🙋 I'll attend" answers, added up by the Attend counts form (also every 6 hours). */
@@ -419,7 +428,7 @@ function attendLine(a) {
 // ---------------- announcements: create / edit / remove ----------------
 
 function find(id) {
-  return [...S.ann.live, ...S.ann.ended].find(a => a.id === id);
+  return [...S.ann.live, ...(S.ann.scheduled || []), ...S.ann.ended].find(a => a.id === id);
 }
 
 async function annForm(id, kindPick) {
@@ -441,6 +450,7 @@ async function annForm(id, kindPick) {
     return;
   }
   let kind = kindPick || kindOf(a);
+  let when = a && waiting(a) ? 'later' : 'now';
   const today = ymdIST(Date.now());
   const photoOpts = ['<option value="">No photo</option>', ...S.photos.map(p => `<option ${a && a.image === p ? 'selected' : ''}>${esc(p)}</option>`)].join('');
   const keepOpts = [0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${(a ? keepOf(a) : 1) === n ? 'selected' : ''}>${n === 0 ? 'Not after the day' : n === 1 ? '1 day' : n + ' days'}</option>`).join('');
@@ -469,8 +479,11 @@ async function annForm(id, kindPick) {
         <label class="check" id="attendRow"><input type="checkbox" name="attend" ${a && a.attend ? 'checked' : ''}> Show 🙋 “I'll attend” button <span class="hint">(for prasada count. Only you see the totals, unless you tick the box below.)</span></label>
         <label class="check" id="showCountRow"><input type="checkbox" name="showCount" ${a && a.show_count ? 'checked' : ''}> Show the number of people coming in the app</label>
       </div>
-      ${a ? `<label class="check"><input type="checkbox" name="notify"> Notify again <span class="hint">(send the updated post as a new notification)</span></label>`
-          : `<label class="check"><input type="checkbox" name="notify" checked> Notify devotees now <span class="hint">(untick to save silently: it still shows in the app)</span></label>`}
+      ${!a || waiting(a) ? `<label>When</label>
+        <div class="chips" id="whenChips"><button type="button" data-w="now">Now</button><button type="button" data-w="later">⏰ Later</button></div>
+        <label id="laterRow"><span class="hint">Post at (India time)</span><input type="datetime-local" name="publishAt" value="${esc(a && a.publish_at ? new Date(Date.parse(a.publish_at) + 5.5 * 3600e3).toISOString().slice(0, 16) : '')}"></label>` : ''}
+      ${a && !waiting(a) ? `<label class="check"><input type="checkbox" name="notify"> Notify again <span class="hint">(send the updated post as a new notification)</span></label>`
+          : `<label class="check"><input type="checkbox" name="notify" ${a ? (a.notify_later ? 'checked' : '') + ' disabled' : 'checked'}> Notify devotees <span class="hint">(untick to save silently: it still shows in the app)</span></label>`}
       <div class="pvline" id="pvLine"></div>
       <div class="tipline" id="tipLine" hidden>💡 Is this about a day? Choose <b>📅 Event</b> instead so devotees get reminders.</div>
       ${a ? `<p class="hint">Only what you change is saved. The app shows “Edited · date, time”.</p>` : ''}
@@ -483,6 +496,7 @@ async function annForm(id, kindPick) {
     date: kind === 'event' ? f.date.value : '', endDate: kind === 'event' ? f.endDate.value : '',
     time: kind === 'event' ? f.time.value : '', keep: +f.keep.value, place: kind === 'event' ? f.place.value.trim() : '',
     showUntil: kind === 'notice' ? f.showUntil.value : '', photo: f.photo.value,
+    later: !!f.publishAt && when === 'later', publishAt: f.publishAt && when === 'later' ? f.publishAt.value : '',
     notify: f.notify.checked, attend: kind === 'event' && f.attend.checked, showCount: kind === 'event' && f.attend.checked && f.showCount.checked,
   });
   const draft = v => ({ id: a ? a.id : '', sent: a ? a.sent : today, type: v.kind, date: v.date, end_date: v.endDate, keep_after: v.keep, show_until: v.showUntil });
@@ -496,6 +510,8 @@ async function annForm(id, kindPick) {
       c.textContent = `${n} / ${max}`; c.classList.toggle('over', n > max);
     });
     $$('#suChips [data-d]', f).forEach(b => b.classList.toggle('on', v.showUntil === addDays(today, +b.dataset.d)));
+    $$('#whenChips [data-w]', f).forEach(b => b.classList.toggle('on', b.dataset.w === when));
+    if ($('#laterRow')) $('#laterRow').hidden = when !== 'later';
     f.showCount.disabled = !f.attend.checked; $('#showCountRow').classList.toggle('off', f.showCount.disabled);
     const end = until(draft(v));
     const ev = kind === 'event';
@@ -513,7 +529,8 @@ async function annForm(id, kindPick) {
     $('#tipLine').hidden = ev || !/\b\d{1,2}(st|nd|rd|th)?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/.-]\d{1,2}\b|ಜನವರಿ|ಫೆಬ್ರವರಿ|ಮಾರ್ಚ್|ಏಪ್ರಿಲ್|ಮೇ|ಜೂನ್|ಜುಲೈ|ಆಗಸ್ಟ್|ಸೆಪ್ಟೆಂಬರ್|ಅಕ್ಟೋಬರ್|ನವೆಂಬರ್|ಡಿಸೆಂಬರ್/i.test(v.title + ' ' + v.message);
     $('#pvNotif').hidden = !v.notify;
     $('#pvNotif').innerHTML = `<b>${a ? '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: ' : ev ? '📅 ಹೊಸ ಕಾರ್ಯಕ್ರಮ: ' : '📢 '}${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
-    $('#saveBtn').textContent = a ? (v.notify ? 'Save and notify again' : 'Save changes') : (v.notify ? (ev ? 'Post event' : 'Post notice') : 'Save without notification');
+    $('#saveBtn').textContent = a ? (v.notify && !waiting(a) ? 'Save and notify again' : 'Save changes')
+      : v.later ? 'Schedule' : (v.notify ? (ev ? 'Post event' : 'Post notice') : 'Save without notification');
     $('#pv').innerHTML = `<div class="kchips"><span class="kchip ${ev ? 'ev' : 'an'}">${ev ? '📅 ಕಾರ್ಯಕ್ರಮ' : '📢 ಪ್ರಕಟಣೆ'}</span></div>`
       + `<h3>${esc(v.title || 'Title')}</h3>`
       + (v.photo ? `<img src="${RAW_IMG + encodeURIComponent(v.photo)}" alt="">` : '')
@@ -525,6 +542,7 @@ async function annForm(id, kindPick) {
   };
   $$('#kindSeg [data-k]', f).forEach(b => b.onclick = () => { kind = b.dataset.k; preview(); });
   $$('#suChips [data-d]', f).forEach(b => b.onclick = () => { f.showUntil.value = addDays(today, +b.dataset.d); preview(); });
+  $$('#whenChips [data-w]', f).forEach(b => b.onclick = () => { when = b.dataset.w; preview(); });
   f.oninput = preview; preview();
   f.onsubmit = ev => {
     if (ev.submitter && ev.submitter.value === 'cancel') return;
@@ -547,6 +565,12 @@ function check(v, a) {
     if (v.endDate && v.endDate < v.date) return 'The last day is before the event date.';
     if (v.place.length > 120) return 'The place is too long (at most 120 letters).';
   } else if (v.showUntil && v.showUntil < today) return '“Show until” has already passed.';
+  if (v.later) {
+    const t = Date.parse(v.publishAt + ':00+05:30');
+    if (!v.publishAt || isNaN(t)) return 'Pick the date and time to post at.';
+    if (t <= Date.now()) return '“Post at” has already passed.';
+    if (t > Date.now() + 60 * DAY) return '“Post at” is more than 60 days away.';
+  }
   return '';
 }
 
@@ -560,11 +584,13 @@ async function saveAnn(a, v, f) {
   if (!(await freshAnn())) { $('#dlg').close(); if (a) annForm(a.id); return; }
   const ev = v.kind === 'event';
   if (!a) {
-    const ask = v.notify ? `Post this ${ev ? 'event' : 'notice'} and send its notification to every devotee now?`
-                         : `Add this ${ev ? 'event' : 'notice'} to the app now, without a notification?`;
+    const ask = v.later ? `Schedule this ${ev ? 'event' : 'notice'} to appear at ${fmtTime(Date.parse(v.publishAt + ':00+05:30'))}${v.notify ? ', with its notification' : ''}?`
+      : v.notify ? `Post this ${ev ? 'event' : 'notice'} and send its notification to every devotee now?`
+                 : `Add this ${ev ? 'event' : 'notice'} to the app now, without a notification?`;
     if (S.target === 'live' && !confirm(ask)) { $('#saveBtn').disabled = false; return; }
     const extra = ev ? { type: 'event', end_date: v.endDate, keep_after: v.keep, event_time: v.time, place: v.place }
                      : { type: 'notice', show_until: v.showUntil };
+    if (v.later) extra.publish_at = v.publishAt;
     $('#dlg').close();
     await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, photo: v.photo,
                               attend: v.attend ? 'true' : 'false', show_count: v.showCount ? 'true' : 'false',
@@ -587,9 +613,13 @@ async function saveAnn(a, v, f) {
   else if (v.photo && v.photo !== a.image) inputs.photo = v.photo;
   if (v.attend !== !!a.attend) inputs.attend = v.attend ? 'on' : 'off';
   if (v.showCount !== !!a.show_count) inputs.show_count = v.showCount ? 'on' : 'off';
+  if (waiting(a)) {
+    if (!v.later) extra.publish_now = true;
+    else if (Date.parse(v.publishAt + ':00+05:30') !== Date.parse(a.publish_at)) extra.publish_at = v.publishAt;
+  }
   if (Object.keys(extra).length) inputs.extra = JSON.stringify(extra);
   if (Object.keys(inputs).length === 1) { err.textContent = 'Nothing has changed.'; $('#saveBtn').disabled = false; return; }
-  if (v.notify) {
+  if (v.notify && !waiting(a)) {
     if (S.target === 'live' && !confirm('Save the changes and send the post to every devotee again as a notification?')) { $('#saveBtn').disabled = false; return; }
     inputs.notify = 'true';
   }
@@ -607,6 +637,12 @@ async function quickAnn(id, what) {
     const to = ymdIST(Math.max(until(a), Date.now()) + 7 * DAY);
     if (!confirm(`Show “${a.title}” one more week, until ${fmtDate(to)}?`)) return;
     await startForm('edit', { id, extra: JSON.stringify({ extend_days: 7 }) }, `${id} (extended to ${to})`);
+  } else if (what === 'notify') {
+    if (!confirm(`Send “${a.title}” to every devotee again as a notification?`)) return;
+    await startForm('edit', { id, notify: 'true', extra: JSON.stringify({ renotify: true }) }, `${id} (notified again)`);
+  } else if (what === 'postnow') {
+    if (!confirm(`Post “${a.title}” now${a.notify_later ? ', with its notification' : ''}?`)) return;
+    await startForm('edit', { id, extra: JSON.stringify({ publish_now: true }) }, `${id} (posted now)`);
   } else {
     if (!confirm(`End “${a.title}” now?\nIt leaves the app and its notification is cleared. It stays under Ended.`)) return;
     await startForm('edit', { id, extra: JSON.stringify({ end_now: true }) }, `${id} (ended now)`);

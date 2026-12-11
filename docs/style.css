@@ -210,3 +210,4 @@ button.busy{opacity:.6;pointer-events:none}
 .pvline.ev { background: #FDE7DC; color: #8E1B12; }
 .pvline.an { background: #E3F2FD; color: #1565C0; }
 .tipline { margin-top: 8px; background: #FFF3E0; border: 1px solid #FFCC80; border-radius: 10px; padding: 7px 10px; font-size: 12.5px; }
+.kchip.soon { background: #FDE0DC; color: #B3261E; }
