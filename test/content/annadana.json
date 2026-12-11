@@ -1,7 +1,15 @@
 {
- "version": 1,
+ "version": 2,
  "amount": 5001,
  "showFeed": true,
  "blocked": [],
- "booked": []
+ "booked": [
+  {
+   "date": "2026-12-30",
+   "show": true,
+   "notify": false,
+   "title": "Advaith Math",
+   "by": "Kavya Math"
+  }
+ ]
 }
