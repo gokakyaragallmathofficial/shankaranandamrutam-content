@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "sevas": [
   {
    "id": "panchamruta",
@@ -120,6 +120,18 @@
    },
    "note": "Aksharabhyasa",
    "amount": 501
+  },
+  {
+   "id": "prayer",
+   "icon": "🚩",
+   "name": {
+    "kn": "ಪ್ರಾರ್ಥನೆ",
+    "mr": "प्रार्थना",
+    "hi": "प्रार्थना",
+    "en": "Prayer"
+   },
+   "note": "Prayer",
+   "amount": 251
   }
  ],
  "donate": {
