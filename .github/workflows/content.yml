@@ -12,7 +12,7 @@ on:
         type: choice
         options: [song-add, song-edit, song-move, song-archive, song-restore,
                   nudi-add, nudi-edit, nudi-move, nudi-archive, nudi-restore,
-                  page-set, file-set, publish]
+                  page-set, story-section, file-set, publish]
       payload:
         description: 'The form data (filled by the dashboard)'
         required: false

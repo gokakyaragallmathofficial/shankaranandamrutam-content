@@ -16,7 +16,9 @@ Usage: python tools/content.py <op>   (inputs come from environment variables, s
   nudi-add | nudi-edit | nudi-move | nudi-archive | nudi-restore
   page-set | file-set | publish | check
 """
+import base64
 import datetime
+import gzip
 import hashlib
 import json
 import os
@@ -42,9 +44,14 @@ BOOKS = {
                                'en': 'Guru Parampare Hadugalu'},
     'Stuti.json': {'kn': 'ಶ್ರೀ ಗುರು ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ', 'mr': 'श्री गुरु शंकरानंद स्वामी स्तुती',
                    'hi': 'श्री गुरु शंकरानंद स्वामी स्तुति', 'en': 'Sri Guru Shankarananda Swami Stuti'},
+    'GuruCharitamruta.json': {'kn': 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'mr': 'श्री शंकरानंद स्वामी चरित्र',
+                              'hi': 'श्री शंकरानंद स्वामी चरित्र', 'en': 'Sri Shankaranand Swami Charitre'},
 }
+# Books whose Marathi, Hindi and English are full translations (i18n/<lang>/<book>), kept chapter for chapter
+# with the Kannada book by ID. Every add and edit needs all 4 languages.
+TR_BOOKS = ('GuruCharitamruta.json',)
 LANGS = ('kn', 'mr', 'hi', 'en')
-FILES = list(BOOKS) + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
+FILES = list(BOOKS) + [f'i18n/{l}/{b}' for b in TR_BOOKS for l in ('mr', 'hi', 'en')] + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
                        'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json', 'patrike.json',
                        'features.json', 'blessings.json', 'annadana.json']
 SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.json',
@@ -56,7 +63,7 @@ BLESSING_TYPES = ('birthday', 'anniversary', 'punya', 'other')
 DATE_RE = re.compile(r'^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$')
 THEMES = ('gold', 'blue', 'green', 'maroon', 'amber')
 PAGES = ('parichaya', 'itihasa', 'aashirvachana', 'prastavane', 'munnudi', 'nivedane', 'prakashakara_matu',
-         'lekhakara_parichaya', 'nanna_bagge')
+         'lekhakara_parichaya', 'nanna_bagge', 'story')
 MEDIA_RE = re.compile(r'^media/[A-Za-z0-9_.-]+\.(png|jpg|jpeg|webp)$')
 TITLE_MAX, LYRICS_MAX, NUDI_MAX = 200, 20000, 2000
 OPEN = 'com.gokakyaragallmathofficial.OPEN_NOTIFICATION'
@@ -179,9 +186,59 @@ def edited_stamp(s):
     s['editedBy'] = actor()
 
 
+def tr_input(required):
+    """TR = {"mr": {"songTitle": .., "songLyrics": ..}, "hi": .., "en": ..}: the chapter in the other 3 languages."""
+    raw = env('TR').strip()
+    if not raw:
+        if required:
+            raise Fail('This book needs the chapter in Marathi, Hindi and English too.')
+        return None
+    try:
+        tr = json.loads(raw)
+    except ValueError:
+        raise Fail('The translations are not valid.')
+    out = {}
+    for lang, label in (('mr', 'Marathi'), ('hi', 'Hindi'), ('en', 'English')):
+        x = tr.get(lang) or {}
+        t, l = clean_text(x.get('songTitle', '')), clean_text(x.get('songLyrics', ''))
+        if not t:
+            raise Fail(f'The {label} title is empty.')
+        if not l:
+            raise Fail(f'The {label} text is empty.')
+        if len(t) > TITLE_MAX:
+            raise Fail(f'The {label} title is too long ({len(t)} letters, at most {TITLE_MAX}).')
+        if len(l) > LYRICS_MAX:
+            raise Fail(f'The {label} text is too long ({len(l)} letters, at most {LYRICS_MAX}).')
+        out[lang] = {'songTitle': t, 'songLyrics': l}
+    return out
+
+
+def sync_translations(name, songs, changed_id=None, tr=None):
+    """Rewrites i18n/<lang>/<book> in the Kannada order, with the same IDs, numbers and removals."""
+    for lang in ('mr', 'hi', 'en'):
+        tname = f'i18n/{lang}/{name}'
+        old = {str(x.get('id')): x for x in read_json(path(tname), [])}
+        out = []
+        for s in songs:
+            sid = str(s.get('id'))
+            x = dict(old.get(sid) or {'songTitle': '', 'songLyrics': ''})
+            if tr and sid == str(changed_id):
+                x.update(tr[lang])
+            if not x.get('songTitle') and not x.get('songLyrics') and not s.get('archived'):
+                raise Fail(f'Chapter ID {sid} has no {lang} translation yet: open it, fill all 4 languages and save.')
+            x.update(id=sid, songNo=s.get('songNo', ''), songTitleEng='')
+            x.pop('archived', None)
+            if s.get('archived'):
+                x['archived'] = s['archived']
+            out.append({k: x[k] for k in ('id', 'songNo', 'songTitle', 'songTitleEng', 'songLyrics', 'archived') if k in x})
+        write_json(path(tname), out)
+
+
 def op_song():
     name, op = env('FILE').strip(), env('OP')
     result = {}
+
+    tr = tr_input(op in ('song-add', 'song-edit')) if name in TR_BOOKS else None
 
     def apply():
         songs = book(name)
@@ -225,6 +282,8 @@ def op_song():
             if str(s.get('id')) == result.get('id'):
                 result['number'] = s['songNo'].strip().rstrip('.')
         write_json(path(name), songs)
+        if name in TR_BOOKS:
+            sync_translations(name, songs, result.get('id'), tr)
         return what
 
     desc, _ = save_with_retry(apply, lambda d: f'{name}: {d}', [folder()])
@@ -696,7 +755,7 @@ def op_file():
 
 def published_copy(name, data):
     """What the app gets: archived items left out, only the fields it reads."""
-    if name in BOOKS:
+    if name in BOOKS or name.split('/')[-1] in TR_BOOKS:
         keep = ('id', 'songNo', 'songTitle', 'songTitleEng', 'songLyrics', 'author', 'authorEng', 'fix')
         return [{k: s[k] for k in keep if k in s} for s in data if not s.get('archived')]
     if name == 'content.json':
@@ -882,6 +941,83 @@ def notify_song(name, r):
     say('Notification sent.')
 
 
+# ---------- Siddha Shankar Charitre (content.json page "story"), one section in all 4 languages ----------
+
+STORY = 'story'
+STORY_TYPES = ('text', 'heading')
+
+
+def story_files():
+    return {l: ('content.json' if l == 'kn' else f'i18n/{l}/content.json') for l in LANGS}
+
+
+def op_story():
+    """SECTION = gzip+base64 JSON {op: add|edit|move|remove, index, to, texts: {kn, mr, hi, en}, type, titles}.
+    The 4 language copies of the page keep the same sections in the same order."""
+    try:
+        x = json.loads(gzip.decompress(base64.b64decode(env('SECTION'))).decode('utf-8'))
+    except Exception:
+        raise Fail('The section is not valid.')
+    op = x.get('op')
+    if op not in ('add', 'edit', 'move', 'remove'):
+        raise Fail(f'Unknown action {op}.')
+    texts = {}
+    if op in ('add', 'edit'):
+        for lang, label in (('kn', 'Kannada'), ('mr', 'Marathi'), ('hi', 'Hindi'), ('en', 'English')):
+            t = clean_text((x.get('texts') or {}).get(lang, ''))
+            if not t:
+                raise Fail(f'The {label} text is empty.')
+            if len(t) > LYRICS_MAX * 2:
+                raise Fail(f'The {label} text is too long ({len(t)} letters, at most {LYRICS_MAX * 2}).')
+            texts[lang] = t
+    titles = {}
+    for lang in LANGS:
+        t = clean_text((x.get('titles') or {}).get(lang, ''))
+        if t:
+            titles[lang] = t
+    kind = x.get('type') if x.get('type') in STORY_TYPES else 'text'
+
+    def apply():
+        pages = {l: load(n) for l, n in story_files().items()}
+        lists = {l: pages[l].setdefault('pages', {}).get(STORY, {}).get('blocks') for l in LANGS}
+        for l, b in lists.items():
+            if not isinstance(b, list):
+                raise Fail(f'The {l} copy of the charitre is missing.')
+        n = len(lists['kn'])
+        if any(len(b) != n for b in lists.values()):
+            raise Fail('The 4 language copies have a different number of sections: fix them in Pages first.')
+        try:
+            i = int(x.get('index', n))
+        except (TypeError, ValueError):
+            raise Fail('Section number is not valid.')
+        if not 0 <= i <= (n if op == 'add' else n - 1):
+            raise Fail('That section is not there (someone changed it?). Reload and try again.')
+        if op != 'add' and any(lists[l][i].get('type') not in STORY_TYPES for l in LANGS):
+            raise Fail('That part is built in (picture, banner or signature) and can not be changed here.')
+        for l in LANGS:
+            b = lists[l]
+            if op == 'add':
+                b.insert(i, {'type': kind, 'text': texts[l]})
+            elif op == 'edit':
+                b[i] = {**b[i], 'text': texts[l]}
+            elif op == 'remove':
+                b.pop(i)
+            else:
+                to = int(x.get('to', i))
+                if not 0 <= to < n:
+                    raise Fail('The new place is not valid.')
+                b.insert(to, b.pop(i))
+            if titles.get(l):
+                pages[l]['pages'][STORY]['title'] = titles[l]
+        for l, name in story_files().items():
+            write_json(path(name), pages[l])
+        return f'section {i + 1} {op}'
+
+    desc, _ = save_with_retry(apply, lambda d: f'Siddha Shankar Charitre: {d}', [folder()])
+    publish()
+    finish_ok(f'Saved: {desc}')
+
+
 # ---------- seed and check ----------
 
 def seed(src):
@@ -920,7 +1056,7 @@ def check():
 
 OPS = {'song-add': op_song, 'song-edit': op_song, 'song-move': op_song, 'song-archive': op_song,
        'song-restore': op_song, 'nudi-add': op_nudi, 'nudi-edit': op_nudi, 'nudi-move': op_nudi,
-       'nudi-archive': op_nudi, 'nudi-restore': op_nudi, 'page-set': op_page, 'file-set': op_file}
+       'nudi-archive': op_nudi, 'nudi-restore': op_nudi, 'page-set': op_page, 'story-section': op_story, 'file-set': op_file}
 
 
 def main():

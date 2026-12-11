@@ -13,7 +13,14 @@ const BOOKS = [
   ['Kavyamruta.json', 'ಕಾವ್ಯಾಮೃತ', 'Kavyamruta'],
   ['ParampareHadugalu.json', 'ಗುರು ಪರಂಪರೆ ಹಾಡುಗಳು', 'Guru Parampare Hadugalu'],
   ['Stuti.json', 'ಸ್ವಾಮಿ ಸ್ತುತಿ', 'Swami Stuti'],
+  ['GuruCharitamruta.json', 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'Sri Shankaranand Swami Charitre'],
 ];
+// Books whose Marathi / Hindi / English are full translations (i18n/<lang>/<book>): all 4 languages are needed.
+const TR_BOOKS = ['GuruCharitamruta.json'];
+const isTr = f => TR_BOOKS.includes(f);
+// Siddha Shankar Charitre is the content.json page "story": shown in Books, edited one section at a time in all 4 languages.
+const STORY_TAB = 'story';
+const STORY_FILES = [['kn', 'content.json'], ['mr', 'i18n/mr/content.json'], ['hi', 'i18n/hi/content.json'], ['en', 'i18n/en/content.json']];
 const PAGE_NAMES = {
   parichaya: 'ಪರಿಚಯ · Introduction', itihasa: 'ಇತಿಹಾಸ · History', aashirvachana: 'ಆಶೀರ್ವಚನ · Blessings',
   prastavane: 'ಪ್ರಸ್ತಾವನೆ · Preface', munnudi: 'ಮುನ್ನುಡಿ · Foreword', nivedane: 'ನಿವೇದನೆ · Submission',
@@ -112,7 +119,11 @@ const testTag = () => (S.target === 'test' ? ' (test)' : '');
 
 // ---------------- Books ----------------
 
+const bookTabs = () => BOOKS.map(([f, kn, en]) => `<button data-book="${f}" class="${f === C.book ? 'on' : ''}" title="${esc(en)}">${esc(kn)}</button>`).join('')
+  + `<button data-book="${STORY_TAB}" class="${C.book === STORY_TAB ? 'on' : ''}" title="Siddha Shankar Charitre">ಸಿದ್ಧ ಶಂಕರ ಚರಿತ್ರೆ</button>`;
+
 async function drawBooks(force) {
+  if (C.book === STORY_TAB) return drawStory(force);
   const songs = await cload(C.book, force);
   const host = $('#books .ccontent');
   const shown = songs.filter(s => !s.archived), gone = songs.filter(s => s.archived);
@@ -120,13 +131,11 @@ async function drawBooks(force) {
   const rows = (C.showArchived ? gone : shown).filter(s => !q || String(s.id) === q
     || (s.songTitle || '').toLowerCase().includes(q) || (s.songTitleEng || '').toLowerCase().includes(q)
     || (s.songNo || '').trim().replace(/\.$/, '') === q);
-  host.innerHTML = `<div class="tabs">
-      ${BOOKS.map(([f, kn, en]) => `<button data-book="${f}" class="${f === C.book ? 'on' : ''}" title="${esc(en)}">${esc(kn)}</button>`).join('')}
-    </div>
+  host.innerHTML = `<div class="tabs">${bookTabs()}</div>
     <div class="row">
       <input type="search" id="bookSearch" placeholder="Search by number, ID or title…" value="${esc(C.q)}">
       <button id="bookArch">${C.showArchived ? `← Back to the book (${shown.length})` : `Removed (${gone.length})`}</button>
-      <button class="primary" id="songNew">＋ New song</button>
+      <button class="primary" id="songNew">＋ ${isTr(C.book) ? 'New chapter' : 'New song'}</button>
     </div>
     <div class="list">${rows.map(s => `<div class="card song" data-id="${esc(s.id)}">
         <div class="num">${esc((s.songNo || '').trim().replace(/\.$/, '') || '–')}</div>
@@ -141,12 +150,13 @@ async function drawBooks(force) {
   $$('[data-book]', host).forEach(b => b.onclick = () => guard(async () => { C.book = b.dataset.book; C.q = ''; C.showArchived = false; await drawBooks(); }));
   $('#bookSearch').oninput = e => { C.q = e.target.value; drawBooks().then(() => { const i = $('#bookSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); };
   $('#bookArch').onclick = () => { C.showArchived = !C.showArchived; drawBooks(); };
-  $('#songNew').onclick = () => songForm(null, shown.length);
+  $('#songNew').onclick = () => guard(() => songForm(null, shown.length));
   $$('.card.song', host).forEach(card => {
     const s = songs.find(x => String(x.id) === card.dataset.id);
     const book = BOOKS.find(b => b[0] === C.book)[1];
     const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = () => guard(fn); };
     on('[data-edit]', () => songForm(s, shown.length));
+    if (isTr(C.book)) $('.meta', card).insertAdjacentHTML('beforeend', '<span class="badge">ಕನ್ನಡ · मराठी · हिंदी · English</span>');
     on('[data-move]', async () => {
       const to = prompt(`Move “${s.songTitle}” to which number (1–${shown.length})?`, (s.songNo || '').trim().replace(/\.$/, ''));
       if (!to) return;
@@ -169,23 +179,120 @@ async function drawBooks(force) {
   });
 }
 
-function songForm(s, count) {
+async function gzip64(text) {
+  const s = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const buf = new Uint8Array(await new Response(s).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function storySend(x, label) {
+  for (const [, f] of STORY_FILES) if (!(await cfresh(f))) return;
+  await csave('story-section', { section: await gzip64(JSON.stringify(x)) }, `ಸಿದ್ಧ ಶಂಕರ ಚರಿತ್ರೆ: ${label}`);
+}
+
+async function drawStory(force) {
+  const all = {};
+  for (const [l, f] of STORY_FILES) all[l] = (await cload(f, force)).pages?.story || { title: '', blocks: [] };
+  const kn = all.kn.blocks;
+  const same = STORY_FILES.every(([l]) => all[l].blocks.length === kn.length);
+  const host = $('#books .ccontent');
+  const edits = kn.filter(b => b.type === 'text' || b.type === 'heading');
+  host.innerHTML = `<div class="tabs">${bookTabs()}</div>
+    <div class="row"><span class="soft" style="flex:1"><span class="notr">${esc(all.kn.title)}</span> · ${edits.length} <span>sections</span> · ಕನ್ನಡ · मराठी · हिंदी · English</span>
+      <button class="primary" id="secNew" ${same ? '' : 'disabled'}>＋ New section</button></div>
+    ${same ? '' : '<div class="empty">The 4 language copies have a different number of sections. Ask for help before changing them.</div>'}
+    <div class="list">${kn.map((b, i) => {
+      const fixed = !(b.type === 'text' || b.type === 'heading');
+      return `<div class="card song sec" data-i="${i}"><div class="num">${i + 1}</div>
+        <div class="body"><h4>${fixed ? `<span>${esc({ image: 'Picture (built in)', banner: 'Banner (built in)', signature: 'Signature (built in)' }[b.type] || b.type)}</span>`
+          : `<span class="notr">${esc((b.text || '').split('\n')[0].slice(0, 90))}</span>`}</h4>
+          <div class="meta"><span>${b.type === 'heading' ? 'Heading' : fixed ? '' : (b.text || '').length + ' ✎'}</span>
+            ${fixed ? '' : '<span class="badge">ಕನ್ನಡ · मराठी · हिंदी · English</span>'}</div></div>
+        <div class="actions">${fixed || !same ? '' : `<button data-edit>Edit</button><button data-up ${i === 0 ? 'disabled' : ''}>▲</button>
+          <button data-down ${i === kn.length - 1 ? 'disabled' : ''}>▼</button><button class="danger" data-archive>Remove</button>`}</div></div>`;
+    }).join('')}</div>`;
+  $$('[data-book]', host).forEach(b => b.onclick = () => guard(async () => { C.book = b.dataset.book; C.q = ''; C.showArchived = false; await drawBooks(); }));
+  if (!same) return;
+  $('#secNew').onclick = () => storyForm(all, null);
+  $$('.card.sec', host).forEach(card => {
+    const i = +card.dataset.i;
+    const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = () => guard(fn); };
+    on('[data-edit]', () => storyForm(all, i));
+    on('[data-up]', () => storySend({ op: 'move', index: i, to: i - 1 }, `move section ${i + 1} up`));
+    on('[data-down]', () => storySend({ op: 'move', index: i, to: i + 1 }, `move section ${i + 1} down`));
+    on('[data-archive]', async () => {
+      if (!confirm(`Remove section ${i + 1} in all 4 languages?\n(The old version stays in GitHub history.)`)) return;
+      await storySend({ op: 'remove', index: i }, `remove section ${i + 1}`);
+    });
+  });
+}
+
+function storyForm(all, i) {
+  const n = all.kn.blocks.length;
+  const b = i === null ? null : all.kn.blocks[i];
+  dialog(`<h2><span>${b ? 'Edit section' : 'New section'}</span>${b ? ' ' + (i + 1) : ''} · ಸಿದ್ಧ ಶಂಕರ ಚರಿತ್ರೆ${testTag()}</h2>
+    <p class="hint"><span>All 4 languages are needed</span>: ಕನ್ನಡ, मराठी, हिंदी, English. <span>A blank line starts a new paragraph.</span></p>
+    ${b ? '' : `<div class="two"><label>Kind<select name="kind"><option value="text">Paragraphs</option><option value="heading">Heading</option></select></label>
+      <label><span>Place</span> <span class="hint">(1–${n + 1}; <span>blank: before the signature</span>)</span><input type="number" name="place" min="1" max="${n + 1}"></label></div>`}
+    ${LANGS4.map(([l, name]) => `<label>${name} *<textarea name="sec.${l}" rows="${b && b.type === 'heading' ? 2 : 8}">${esc(b ? all[l].blocks[i]?.text || '' : '')}</textarea></label>`).join('')}`,
+  f => {
+    const texts = {};
+    for (const [l, name] of [['kn', 'Kannada'], ['mr', 'Marathi'], ['hi', 'Hindi'], ['en', 'English']]) {
+      const t = (f.elements[`sec.${l}`].value || '').replace(/\r/g, '').trim();
+      if (!t) return `Fill the ${name} text.`;
+      texts[l] = t;
+    }
+    if (b && LANGS4.every(([l]) => texts[l] === (all[l].blocks[i]?.text || '').replace(/\r/g, '').trim())) return 'Nothing has changed.';
+    let index = i;
+    if (!b) {
+      const p = (f.elements.place.value || '').trim();
+      const sig = all.kn.blocks.findIndex(x => x.type === 'signature');
+      if (p && !(+p >= 1 && +p <= n + 1)) return `Place must be from 1 to ${n + 1}.`;
+      index = p ? +p - 1 : (sig >= 0 ? sig : n);
+    }
+    if (!liveOk(b ? 'Save this section in all 4 languages?' : 'Add this section in all 4 languages?')) return '';
+    $('#saveBtn').disabled = true;
+    guard(async () => {
+      $('#dlg').close();
+      await storySend({ op: b ? 'edit' : 'add', index, texts, type: b ? b.type : f.elements.kind.value }, `${b ? 'edit' : 'add'} section ${index + 1}`);
+    });
+    return '';
+  });
+}
+
+async function songForm(s, count) {
   const book = BOOKS.find(b => b[0] === C.book);
   const fx = (s && s.fix) || {};
-  const f = dialog(`<h2>${s ? `Edit: ${esc(s.songTitle)}` : `New song in ${esc(book[1])}`}${testTag()}</h2>
+  const tr = isTr(C.book);
+  const trOld = {};
+  if (tr) {
+    for (const l of ['mr', 'hi', 'en']) {
+      const list = await cload(`i18n/${l}/${C.book}`, true);   // always fresh: never send back an old translation
+      const x = s ? list.find(y => String(y.id) === String(s.id)) : null;
+      trOld[l] = { songTitle: (x?.songTitle || '').trim(), songLyrics: (x?.songLyrics || '').replace(/\r/g, '').trim() };
+    }
+  }
+  const trFields = () => ['mr', 'hi', 'en'].map(l => `<fieldset class="four"><legend>${LANGS4.find(x => x[0] === l)[1]} *</legend>
+          <label><span>Title</span><input type="text" name="tr.${l}.t" value="${esc(trOld[l].songTitle)}"></label>
+          <label><span>Text</span><textarea name="tr.${l}.l" rows="6">${esc(trOld[l].songLyrics)}</textarea></label></fieldset>`).join('');
+  const f = dialog(`<h2>${s ? `Edit: ${esc(s.songTitle)}` : tr ? `<span>New chapter</span> · ${esc(book[1])}` : `New song in ${esc(book[1])}`}${testTag()}</h2>
     <div class="grid"><div>
-      <label>Title (Kannada)<input type="text" name="title" value="${esc(s ? s.songTitle : '')}"><span class="count" data-for="title"></span></label>
-      <label>Title in English letters <span class="hint">(search and the English app)</span><input type="text" name="title_eng" value="${esc(s ? s.songTitleEng : '')}"></label>
-      <label>Song text <span class="hint">Lines as they should show. A blank line starts a new verse.</span>
+      ${tr ? '<p class="hint"><span>All 4 languages are needed</span>: ಕನ್ನಡ, मराठी, हिंदी, English</p>' : ''}
+      <label><span>Title (Kannada)</span>${tr ? ' *' : ''}<input type="text" name="title" value="${esc(s ? s.songTitle : '')}"><span class="count" data-for="title"></span></label>
+      ${tr ? '' : `<label>Title in English letters <span class="hint">(search and the English app)</span><input type="text" name="title_eng" value="${esc(s ? s.songTitleEng : '')}"></label>`}
+      <label><span>${tr ? 'Text (Kannada)' : 'Song text'}</span>${tr ? ' *' : ''} <span class="hint">${tr ? 'A blank line starts a new paragraph.' : 'Lines as they should show. A blank line starts a new verse.'}</span>
         <textarea name="lyrics" class="tall">${esc(s ? s.songLyrics : '')}</textarea><span class="count" data-for="lyrics"></span></label>
+      ${tr ? trFields() : ''}
       ${s ? '' : `<label>Number in the book <span class="hint">(blank: at the end, ${count + 1})</span><input type="number" name="position" min="1" max="${count + 1}"></label>`}
-      <details ${s && s.fix ? 'open' : ''}><summary>Script corrections for Marathi / Hindi / English <span class="hint">(only where the automatic script change is wrong)</span></summary>
+      ${tr ? '' : `<details ${s && s.fix ? 'open' : ''}><summary>Script corrections for Marathi / Hindi / English <span class="hint">(only where the automatic script change is wrong)</span></summary>
         ${['mr', 'hi', 'en'].map(l => `<fieldset class="four"><legend>${LANGS4.find(x => x[0] === l)[1]}</legend>
           <label><span>Title</span><input type="text" name="fix.${l}.t" value="${esc(fx[l]?.songTitle || '')}"></label>
           <label><span>Text</span><textarea name="fix.${l}.l" rows="4">${esc(fx[l]?.songLyrics || '')}</textarea></label></fieldset>`).join('')}
-      </details>
+      </details>`}
       <label class="check"><input type="checkbox" name="notify" ${s ? '' : 'checked'}> Send a notification
-        <span class="hint">(${s ? 'off for corrections; tick for a big change' : 'a tap opens this song'})</span></label>
+        <span class="hint">(<span>${s ? 'off for corrections; tick for a big change' : tr ? 'a tap opens this chapter' : 'a tap opens this song'}</span>)</span></label>
     </div>
     <div><div class="phone"><div class="notif" id="pvNotif"></div><div class="bar" id="pvBar"></div><div class="pv" id="pv"></div></div></div></div>`,
   ff => {
@@ -196,14 +303,29 @@ function songForm(s, count) {
     if (v.lyrics.length > LYRICS_MAX) return `The song text is too long (at most ${LYRICS_MAX} letters).`;
     if (v.position && !(+v.position >= 1 && +v.position <= count + 1)) return `Number must be from 1 to ${count + 1}.`;
     const payload = { file: C.book, title: v.title, title_eng: v.title_eng, lyrics: v.lyrics, fix: v.fix };
+    let trNew = null;
+    if (tr) {
+      trNew = {};
+      for (const [l, name] of [['mr', 'Marathi'], ['hi', 'Hindi'], ['en', 'English']]) {
+        const t = (ff.elements[`tr.${l}.t`].value || '').trim(), x = (ff.elements[`tr.${l}.l`].value || '').replace(/\r/g, '').trim();
+        if (!t) return `Fill the ${name} title.`;
+        if (!x) return `Fill the ${name} text.`;
+        if (t.length > SONG_TITLE_MAX) return `The ${name} title is too long (at most ${SONG_TITLE_MAX} letters).`;
+        if (x.length > LYRICS_MAX) return `The ${name} text is too long (at most ${LYRICS_MAX} letters).`;
+        trNew[l] = { songTitle: t, songLyrics: x };
+      }
+      payload.tr = JSON.stringify(trNew);
+      delete payload.fix;
+    }
     if (s) {
       payload.id = String(s.id);
       const same = v.title === s.songTitle && v.lyrics === (s.songLyrics || '').replace(/\r/g, '').trim()
-        && v.title_eng === (s.songTitleEng || '') && JSON.stringify(v.fixObj) === JSON.stringify(normFix(s.fix));
+        && v.title_eng === (s.songTitleEng || '') && JSON.stringify(v.fixObj) === JSON.stringify(normFix(s.fix))
+        && (!tr || JSON.stringify(trNew) === JSON.stringify(trOld));
       if (same) return 'Nothing has changed.';
     } else payload.position = v.position;
     const ask = s ? (v.notify ? 'Save the correction and notify every devotee?' : 'Save the correction (no notification)?')
-      : (v.notify ? 'Add this song and notify every devotee?' : 'Add this song without a notification?');
+      : (v.notify ? `Add this ${tr ? 'chapter' : 'song'} and notify every devotee?` : `Add this ${tr ? 'chapter' : 'song'} without a notification?`);
     if (!liveOk(ask)) return '';
     $('#saveBtn').disabled = true;
     guard(async () => {

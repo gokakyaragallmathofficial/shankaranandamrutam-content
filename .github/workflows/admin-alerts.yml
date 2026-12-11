@@ -1,0 +1,43 @@
+# Runs by itself every 5 minutes (GitHub may start it a few minutes late).
+# Pushes each new receipt request, prayer and annadana request once to the Admin App.
+name: "Admin alerts"
+run-name: "Admin alerts${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 'Leave blank'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: admin-alerts
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      max-parallel: 1
+      matrix:
+        target: [live, test]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Admin alerts (${{ matrix.target }})"
+        env:
+          TARGET: ${{ matrix.target }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/admin_alerts.py check

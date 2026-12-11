@@ -61,6 +61,57 @@ class ContentForms(unittest.TestCase):
         m = json.load(open(os.path.join(d, 'test', 'manifest.json'), encoding='utf-8'))
         return d, m
 
+    def test_charitre_needs_4_languages_and_keeps_translations_in_step(self):
+        G = 'GuruCharitamruta.json'
+        tr = {l: {'songTitle': f'T-{l}', 'songLyrics': f'L-{l}'} for l in ('mr', 'hi', 'en')}
+        r = self.run_op('song-add', FILE=G, TITLE='ಹೊಸ ಅಧ್ಯಾಯ', LYRICS='ಪಠ್ಯ', POSITION='1', NOTIFY='false')
+        self.assertNotEqual(r.returncode, 0)                         # translations missing
+        bad = dict(tr, hi={'songTitle': 'x', 'songLyrics': ''})
+        r = self.run_op('song-add', FILE=G, TITLE='ಹೊಸ ಅಧ್ಯಾಯ', LYRICS='ಪಠ್ಯ', POSITION='1', NOTIFY='false', TR=json.dumps(bad))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('Hindi text is empty', r.stdout + r.stderr)
+        r = self.run_op('song-add', FILE=G, TITLE='ಹೊಸ ಅಧ್ಯಾಯ', LYRICS='ಪಠ್ಯ', POSITION='1', NOTIFY='false', TR=json.dumps(tr))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        kn = self.book(G)
+        self.assertEqual((kn[0]['songTitle'], kn[0]['id'], kn[0]['songNo']), ('ಹೊಸ ಅಧ್ಯಾಯ', '52', '1.'))
+        for l in ('mr', 'hi', 'en'):
+            t = self.book(f'i18n/{l}/{G}')
+            self.assertEqual(len(t), len(kn))
+            self.assertEqual([x['songNo'] for x in t], [x['songNo'] for x in kn])   # the app matches by number
+            self.assertEqual(t[0]['songTitle'], f'T-{l}')
+        r = self.run_op('song-archive', FILE=G, ID='52', NOTIFY='false')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d, m = self.published()
+        for name in (G, f'i18n/mr/{G}', f'i18n/hi/{G}', f'i18n/en/{G}'):
+            self.assertIn(name, m['files'])
+            pub = json.load(open(os.path.join(d, 'test', m['rev'], name), encoding='utf-8'))
+            self.assertEqual(len(pub), 51)                           # removed chapter left out in all 4
+            self.assertEqual(pub[0]['songNo'], '1.')
+
+    def test_siddha_charitre_section_in_4_languages(self):
+        import base64, gzip
+        pack = lambda x: base64.b64encode(gzip.compress(json.dumps(x, ensure_ascii=False).encode())).decode()
+        texts = {'kn': 'ಹೊಸ ಭಾಗ', 'mr': 'नवीन भाग', 'hi': 'नया भाग', 'en': 'New part'}
+        r = self.run_op('story-section', SECTION=pack({'op': 'add', 'index': 1, 'texts': dict(texts, hi='')}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('Hindi text is empty', r.stdout + r.stderr)
+        r = self.run_op('story-section', SECTION=pack({'op': 'add', 'index': 1, 'texts': texts}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        files = {'kn': 'content.json', 'mr': 'i18n/mr/content.json', 'hi': 'i18n/hi/content.json', 'en': 'i18n/en/content.json'}
+        for l, f in files.items():
+            b = self.book(f)['pages']['story']['blocks']
+            self.assertEqual(len(b), 4)
+            self.assertEqual(b[1], {'type': 'text', 'text': texts[l]})
+        r = self.run_op('story-section', SECTION=pack({'op': 'move', 'index': 1, 'to': 0}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.book(files['en'])['pages']['story']['blocks'][0]['text'], 'New part')
+        r = self.run_op('story-section', SECTION=pack({'op': 'remove', 'index': 3}))   # the signature
+        self.assertNotEqual(r.returncode, 0)
+        r = self.run_op('story-section', SECTION=pack({'op': 'remove', 'index': 0}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for l, f in files.items():
+            self.assertEqual(len(self.book(f)['pages']['story']['blocks']), 3)
+
     def test_add_edit_move_archive_restore(self):
         r = self.run_op('song-add', FILE='Stuti.json', TITLE='ಹೊಸ ಸ್ತುತಿ', LYRICS='ಸಾಲು ಒಂದು\nಸಾಲು ಎರಡು', POSITION='1',
                         NOTIFY='false')
