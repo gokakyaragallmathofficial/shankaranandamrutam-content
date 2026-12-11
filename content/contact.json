@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "phone": "+91 99806 13267",
  "email": "gokakyaragallmathofficial@gmail.com",
  "maps": "https://maps.app.goo.gl/HgScWB8pUpKyV5EH8",
@@ -17,10 +17,10 @@
   "en": "Mahalingadham, Gokak Falls"
  },
  "placeShort": {
-  "kn": "ಗೋಕಾಕ ಫಾಲ್ಸ",
-  "mr": "गोकाक फॉल्स",
-  "hi": "गोकाक फॉल्स",
-  "en": "Gokak Falls"
+  "kn": "ಮಹಾಲಿಂಗ ಧಾಮ, ಗೋಕಾಕ ಫಾಲ್ಸ್",
+  "mr": "महालिंग धाम, गोकाक फॉल्स",
+  "hi": "महालिंग धाम, गोकाक फॉल्स",
+  "en": "Mahaling Dham, Gokak Falls"
  },
  "social": [
   {
