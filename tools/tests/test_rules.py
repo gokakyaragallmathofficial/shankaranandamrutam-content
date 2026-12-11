@@ -67,10 +67,68 @@ class AnnouncementRules(unittest.TestCase):
     def test_until(self):
         sent = datetime.datetime(2026, 12, 9, 13, 30, tzinfo=IST)
         self.assertEqual(A.until({'id': '20261209-133000', 'days': 3}), sent + datetime.timedelta(days=3))
+        # an old post with an event date is an event: it ends the day after, 11:59:59 pm
         self.assertEqual(A.until({'id': '20261209-133000', 'date': '2027-02-18'}),
-                         datetime.datetime(2027, 3, 21, tzinfo=IST))
+                         datetime.datetime(2027, 2, 19, 23, 59, 59, tzinfo=IST))
         self.assertEqual(A.until({'id': '20261209-133000', 'sent': '2026-12-09'}),
                          datetime.datetime(2027, 1, 9, tzinfo=IST))
+
+    def test_event_never_ends_before_its_day(self):
+        # the bug: event on 23 Dec, "show for 8 days" from 9 Dec ended on 17 Dec
+        a = {'id': '20261209-133000', 'date': '2026-12-23', 'days': 8}
+        self.assertEqual(A.until(a), datetime.datetime(2026, 12, 24, 23, 59, 59, tzinfo=IST))
+        self.assertEqual(A.kind(a), 'event')
+        # a longer old "show for" still wins
+        self.assertEqual(A.until(dict(a, days=30)), datetime.datetime(2027, 1, 8, 13, 30, tzinfo=IST))
+
+    def test_event_last_day_and_keep_after(self):
+        a = {'id': '20261209-133000', 'type': 'event', 'date': '2026-12-23', 'end_date': '2026-12-25'}
+        self.assertEqual(A.until(a), datetime.datetime(2026, 12, 26, 23, 59, 59, tzinfo=IST))
+        self.assertEqual(A.until(dict(a, keep_after=0)), datetime.datetime(2026, 12, 25, 23, 59, 59, tzinfo=IST))
+        self.assertEqual(A.until(dict(a, keep_after=3)), datetime.datetime(2026, 12, 28, 23, 59, 59, tzinfo=IST))
+        # a last day before the event day is ignored
+        self.assertEqual(A.until(dict(a, end_date='2026-12-20')), datetime.datetime(2026, 12, 24, 23, 59, 59, tzinfo=IST))
+
+    def test_notice(self):
+        sent = datetime.datetime(2026, 12, 9, 13, 30, tzinfo=IST)
+        n = {'id': '20261209-133000', 'type': 'notice'}
+        self.assertEqual(A.until(n), sent + datetime.timedelta(days=14))
+        self.assertEqual(A.until(dict(n, show_until='2026-12-25')), datetime.datetime(2026, 12, 25, 23, 59, 59, tzinfo=IST))
+        self.assertEqual(A.kind(n), 'notice')
+        # a notice never counts as an event even if a date is left in the file
+        self.assertEqual(A.kind(dict(n, date='2026-12-23')), 'notice')
+
+    def test_end_now(self):
+        a = {'id': '20261209-133000', 'type': 'notice', 'ended': '2026-12-10T10:00:00+05:30'}
+        self.assertEqual(A.until(a), datetime.datetime(2026, 12, 10, 10, 0, tzinfo=IST))
+
+    def test_feed_item_event_fields(self):
+        it = A.feed_item({'id': '20261209-133000', 'type': 'event', 'date': '2026-12-23', 'end_date': '2026-12-24',
+                          'event_time': '07:00', 'place': 'Sri Math', 'keep_after': 2})
+        self.assertEqual((it['type'], it['endDate'], it['keepAfter'], it['eventTime'], it['place']),
+                         ('event', '2026-12-24', 2, '7:00 AM', 'Sri Math'))
+        self.assertEqual(A.clock12('18:05'), '6:05 PM'); self.assertEqual(A.clock12('00:30'), '12:30 AM')
+        self.assertEqual(it['until'], int(datetime.datetime(2026, 12, 26, 23, 59, 59, tzinfo=IST).timestamp() * 1000))
+        self.assertIsInstance(it['time'], int)  # "time" stays the sent time
+        n = A.feed_item({'id': '20261209-133000', 'type': 'notice'})
+        self.assertEqual(n['type'], 'notice')
+        self.assertNotIn('endDate', n); self.assertNotIn('keepAfter', n)
+
+    def test_extra_checks(self):
+        self.assertEqual(A.check_extra(''), {})
+        x = A.check_extra('{"type":"event","end_date":"2099-01-02","keep_after":"2","event_time":"07:30","place":" Math "}')
+        self.assertEqual(x, {'type': 'event', 'end_date': '2099-01-02', 'keep_after': 2, 'event_time': '07:30', 'place': 'Math'})
+        for bad in ('{"type":"x"}', '{"keep_after":9}', '{"event_time":"25:00"}', '{"show_until":"2020-01-01"}', 'nope'):
+            with self.assertRaises(Fail):
+                A.check_extra(bad)
+
+    def test_apply_kind(self):
+        n = A.apply_kind({'type': 'notice', 'date': '2026-12-23', 'attend': True, 'place': 'x', 'show_until': '2026-12-30'})
+        self.assertEqual((n['date'], n.get('attend'), n.get('place'), n['show_until']), ('', None, None, '2026-12-30'))
+        with self.assertRaises(Fail):
+            A.apply_kind({'type': 'event', 'date': ''})
+        e = A.apply_kind({'type': 'event', 'date': '2026-12-23', 'show_until': '2026-12-30', 'place': ''})
+        self.assertNotIn('show_until', e); self.assertNotIn('place', e)
 
     def test_feed_item_has_edit_time(self):
         it = A.feed_item({'id': '20261209-133000', 'title': 't', 'message': 'm',

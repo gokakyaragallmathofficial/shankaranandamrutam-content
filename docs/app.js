@@ -291,10 +291,37 @@ function sentAt(a) {
   return a.sent ? Date.parse(a.sent + 'T12:00:00+05:30') : Date.now();
 }
 const dayStart = ymd => (/^\d{4}-\d{2}-\d{2}$/.test(ymd || '') ? Date.parse(ymd + 'T00:00:00+05:30') : null);
+const dayEnd = ymd => (dayStart(ymd) === null ? null : dayStart(ymd) + DAY - 1000);
+/** 📅 event or 📢 notice. Old posts (no type): an event date makes it an event. */
+const kindOf = a => (a.type === 'event' || a.type === 'notice' ? a.type : (dayStart(a.date) !== null ? 'event' : 'notice'));
+const keepOf = a => (Number.isInteger(a.keep_after) && a.keep_after >= 0 && a.keep_after <= 7 ? a.keep_after : 1);
+/** When it leaves the app: the same rule as tools/announcements.py until(). */
 function until(a) {
-  if (Number.isInteger(a.days) && a.days > 0) return sentAt(a) + a.days * DAY;
-  const base = dayStart(a.date) ?? dayStart(a.sent) ?? sentAt(a);
-  return base + 31 * DAY;
+  if (a.ended && !isNaN(Date.parse(a.ended))) return Date.parse(a.ended);
+  const sent = sentAt(a);
+  const legacy = Number.isInteger(a.days) && a.days > 0 ? sent + a.days * DAY : null;
+  if (kindOf(a) === 'event' && dayStart(a.date) !== null) {
+    const last = a.end_date && a.end_date > a.date && dayStart(a.end_date) !== null ? a.end_date : a.date;
+    const end = dayEnd(last) + keepOf(a) * DAY;
+    return legacy ? Math.max(end, legacy) : end;
+  }
+  if (dayEnd(a.show_until) !== null) return dayEnd(a.show_until);
+  if (legacy) return legacy;
+  if (a.type === 'notice') return sent + 14 * DAY;
+  return (dayStart(a.sent) ?? sent) + 31 * DAY;
+}
+const ymdIST = t => new Date(t + 5.5 * 3600e3).toISOString().slice(0, 10);
+const addDays = (ymd, n) => ymdIST(Date.parse(ymd + 'T12:00:00+05:30') + n * DAY);
+const shortDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+function countdown(ymd) {
+  const d = Math.round((dayStart(ymd) - dayStart(ymdIST(Date.now()))) / DAY);
+  return d > 1 ? `${d} days to go` : d === 1 ? 'Tomorrow' : d === 0 ? 'Today' : '';
+}
+function to12(hhmm) {
+  if (!/^\d{2}:\d{2}$/.test(hhmm || '')) return '';
+  let [h, m] = hhmm.split(':').map(Number);
+  const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12;
+  return `${h}:${String(m).padStart(2, '0')} ${ap}`;
 }
 const fmtTime = t => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const fmtDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -348,11 +375,17 @@ function drawAnn() {
     return;
   }
   list.innerHTML = rows.map(a => {
-    const img = a.image ? `<img class="thumb" src="${RAW_IMG + encodeURIComponent(a.image)}" alt="">` : '';
+    const ev = kindOf(a) === 'event';
+    const img = a.image ? `<img class="thumb" src="${RAW_IMG + encodeURIComponent(a.image)}" alt="">`
+      : `<div class="thumb kindicon ${ev ? 'ev' : 'an'}">${ev ? '📅' : '📢'}</div>`;
+    const cd = ev && S.tab === 'live' ? countdown(a.date) : '';
+    const chips = `<div class="kchips"><span class="kchip ${ev ? 'ev' : 'an'}">${ev ? '📅 Event' : '📢 Notice'}</span>`
+      + (ev ? `<span class="kchip dt">${esc(shortDate(a.date))}${a.end_date && a.end_date > a.date ? ' – ' + esc(shortDate(a.end_date)) : ''}${a.event_time ? ' · ' + esc(to12(a.event_time)) : ''}</span>` : '')
+      + (cd ? `<span class="kchip cd">${esc(cd)}</span>` : '') + '</div>';
     const meta = [
       `<span>ID <b>${esc(a.id)}</b></span>`,
       `<span>Sent ${esc(fmtTime(sentAt(a)))}</span>`,
-      a.date ? `<span>📅 ${esc(a.date)}</span>` : '',
+      a.place ? `<span>📍 ${esc(a.place)}</span>` : '',
       S.tab === 'archived' ? `<span>Archived ${esc((a.archived || '').slice(0, 10))}${a.archived_by ? ' by ' + esc(a.archived_by) : ''}</span>`
         : `<span>${S.tab === 'ended' ? 'Ended' : 'Ends'} ${esc(fmtTime(until(a)))}</span>`,
       a.edited ? `<span>✏️ Edited ${esc(fmtTime(Date.parse(a.edited)))}${a.edited_by ? ' by ' + esc(a.edited_by) : ''}</span>` : '',
@@ -360,13 +393,17 @@ function drawAnn() {
     const att = a.attend ? attendLine(a) : '';
     const btns = S.tab === 'archived' ? '' : `<div class="actions">
         <button data-edit="${esc(a.id)}">Edit</button>
+        ${!ev ? `<button data-extend="${esc(a.id)}">＋ Extend 1 week</button>` : ''}
+        ${S.tab === 'live' ? `<button class="danger" data-endnow="${esc(a.id)}">End now</button>` : ''}
         <button class="danger" data-remove="${esc(a.id)}">Remove</button></div>`;
-    return `<div class="card">${img}<div class="body"><h4>📢 ${esc(a.title)}</h4>
+    return `<div class="card ann ${ev ? 'ev' : 'an'}">${img}<div class="body">${chips}<h4>${esc(a.title)}</h4>
       <div class="msgtxt">${esc(a.message)}</div><div class="meta">${meta}</div>${att}</div>${btns}</div>`;
   }).join('');
   $$('[data-attend]', list).forEach(b => b.onclick = () => guard(() => startForm('attend', {}, 'add up the answers')));
   $$('[data-edit]', list).forEach(b => b.onclick = () => guard(() => annForm(b.dataset.edit)));
   $$('[data-remove]', list).forEach(b => b.onclick = () => guard(() => removeAnn(b.dataset.remove)));
+  $$('[data-extend]', list).forEach(b => b.onclick = () => guard(() => quickAnn(b.dataset.extend, 'extend')));
+  $$('[data-endnow]', list).forEach(b => b.onclick = () => guard(() => quickAnn(b.dataset.endnow, 'end')));
 }
 
 /** Admin only: the devotees' "🙋 I'll attend" answers, added up by the Attend counts form (also every 6 hours). */
@@ -385,78 +422,131 @@ function find(id) {
   return [...S.ann.live, ...S.ann.ended].find(a => a.id === id);
 }
 
-async function annForm(id) {
+async function annForm(id, kindPick) {
   if (id && !(await freshAnn())) return;
   const a = id ? find(id) : null;
   if (id && !a) { toast(`Announcement ${id} is no longer there.`, true); return; }
-  const photoOpts = ['<option value="">No photo</option>', ...S.photos.map(p => `<option ${a && a.image === p ? 'selected' : ''}>${esc(p)}</option>`)].join('');
   const f = $('#dlgForm');
-  f.innerHTML = `<h2>${a ? 'Edit announcement ' + esc(a.id) : 'New announcement'}${S.target === 'test' ? ' (test)' : ''}</h2>
+  if (!a && !kindPick) {   // A1: what is it?
+    f.innerHTML = `<h2>New post${S.target === 'test' ? ' (test)' : ''}</h2>
+      <p class="hint">What are you posting?</p>
+      <div class="kindpick">
+        <button type="button" data-kind="event"><b>📅 Event</b><span>Something happening on a day: utsava, bhajane, pooja, camp. Date tile, countdown, reminders a week and a day before, “I'll come”.</span></button>
+        <button type="button" data-kind="notice"><b>📢 Notice</b><span>Information: office closed, new photos, timings changed. Shown until the date you pick, then it leaves by itself.</span></button>
+      </div>
+      <div class="buttons"><button value="cancel" formnovalidate>Cancel</button></div>`;
+    $$('[data-kind]', f).forEach(b => b.onclick = () => annForm(null, b.dataset.kind));
+    f.onsubmit = null; f.oninput = null;
+    if (!$('#dlg').open) $('#dlg').showModal();
+    return;
+  }
+  let kind = kindPick || kindOf(a);
+  const today = ymdIST(Date.now());
+  const photoOpts = ['<option value="">No photo</option>', ...S.photos.map(p => `<option ${a && a.image === p ? 'selected' : ''}>${esc(p)}</option>`)].join('');
+  const keepOpts = [0, 1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}" ${(a ? keepOf(a) : 1) === n ? 'selected' : ''}>${n === 0 ? 'Not after the day' : n === 1 ? '1 day' : n + ' days'}</option>`).join('');
+  const su0 = a && kindOf(a) === 'notice' ? ymdIST(until(a)) : addDays(today, 14);
+  f.innerHTML = `<h2>${a ? 'Edit ' + esc(a.id) : kind === 'event' ? 'New event' : 'New notice'}${S.target === 'test' ? ' (test)' : ''}</h2>
     <div class="grid"><div>
+      <div class="seg" id="kindSeg"><button type="button" data-k="event">📅 Event</button><button type="button" data-k="notice">📢 Notice</button></div>
       <label>Title<input type="text" name="title" maxlength="${TITLE_MAX + 20}" value="${esc(a ? a.title : '')}"><span class="count" data-for="title"></span></label>
       <label>Message <span class="hint">A new line starts a new paragraph.</span>
         <textarea name="message">${esc(a ? a.message : '')}</textarea><span class="count" data-for="message"></span></label>
-      <label>Event date (optional: reminders a week and a day before, 8 am)<input type="date" name="date" value="${esc(a ? a.date : '')}" min="${new Date().toISOString().slice(0, 10)}"></label>
-      ${a ? `<label class="check"><input type="checkbox" name="clearDate"> Clear event date</label>` : ''}
-      <label class="check" id="attendRow"><input type="checkbox" name="attend" ${a && a.attend ? 'checked' : ''}> Show 🙋 “I'll attend” button <span class="hint">(for prasada count; needs an event date; closes after that day. Only you see the totals, unless you tick the box below.)</span></label>
-      <label class="check" id="showCountRow"><input type="checkbox" name="showCount" ${a && a.show_count ? 'checked' : ''}> Show the number of people coming in the app <span class="hint">(devotees see “🙋 N people coming”; updated every 3 hours or when you tap 🔄 Refresh counts)</span></label>
-      <label>Show for (days, optional, 1–365${a ? ', counted from when it was sent' : ''})<input type="number" name="days" min="1" max="365" value="${esc(a && a.days ? a.days : '')}"></label>
-      <label>Photo (optional) <span class="hint">To add a new one, <a href="https://github.com/${OWNER}/${REPO}/upload/main/announcements" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form.</span>
+      <div class="evonly">
+        <div class="two"><label>Event date *<input type="date" name="date" value="${esc(a ? a.date || '' : '')}" min="${today}"></label>
+          <label>Last day <span class="hint">(if many days)</span><input type="date" name="endDate" value="${esc(a ? a.end_date || '' : '')}" min="${today}"></label></div>
+        <div class="two"><label>Time <span class="hint">(optional)</span><input type="time" name="time" value="${esc(a ? a.event_time || '' : '')}"></label>
+          <label>Keep after the event<select name="keep">${keepOpts}</select></label></div>
+        <label>Place <span class="hint">(optional)</span><input type="text" name="place" maxlength="120" value="${esc(a ? a.place || '' : '')}"></label>
+      </div>
+      <label>${'Photo / poster (optional, shown whole)'}<span class="hint"> To add a new one, <a href="https://github.com/${OWNER}/${REPO}/upload/main/announcements" target="_blank" rel="noopener">upload it on GitHub</a>, then reopen this form.</span>
         <select name="photo">${photoOpts}</select></label>
-      ${a ? `<label class="check"><input type="checkbox" name="notify"> Notify again <span class="hint">(send the updated announcement as a new notification)</span></label>`
-          : `<label class="check"><input type="checkbox" name="notify" checked> Notify devotees <span class="hint">(untick to save silently: it still shows in the app)</span></label>`}
+      <div class="anonly">
+        <label>Show until</label>
+        <div class="chips" id="suChips"><button type="button" data-d="3">3 days</button><button type="button" data-d="7">1 week</button><button type="button" data-d="14">2 weeks</button><button type="button" data-d="30">1 month</button></div>
+        <label><span class="hint">or pick a date</span><input type="date" name="showUntil" value="${esc(su0)}" min="${today}"></label>
+      </div>
+      <div class="evonly">
+        <label class="check" id="attendRow"><input type="checkbox" name="attend" ${a && a.attend ? 'checked' : ''}> Show 🙋 “I'll attend” button <span class="hint">(for prasada count. Only you see the totals, unless you tick the box below.)</span></label>
+        <label class="check" id="showCountRow"><input type="checkbox" name="showCount" ${a && a.show_count ? 'checked' : ''}> Show the number of people coming in the app</label>
+      </div>
+      ${a ? `<label class="check"><input type="checkbox" name="notify"> Notify again <span class="hint">(send the updated post as a new notification)</span></label>`
+          : `<label class="check"><input type="checkbox" name="notify" checked> Notify devotees now <span class="hint">(untick to save silently: it still shows in the app)</span></label>`}
+      <div class="pvline" id="pvLine"></div>
+      <div class="tipline" id="tipLine" hidden>💡 Is this about a day? Choose <b>📅 Event</b> instead so devotees get reminders.</div>
       ${a ? `<p class="hint">Only what you change is saved. The app shows “Edited · date, time”.</p>` : ''}
       <div class="err"></div>
       <div class="buttons"><button value="cancel" formnovalidate>Cancel</button><button class="primary" id="saveBtn" value="default">${a ? 'Save changes' : 'Send to everyone'}</button></div>
     </div>
     <div><div class="phone"><div class="notif" id="pvNotif"></div><div class="bar">🔔</div><div class="pv" id="pv"></div></div></div></div>`;
   const val = () => ({
-    title: f.title.value.trim(), message: f.message.value.replace(/\r/g, '').trim(), date: f.date.value,
-    days: f.days.value.trim(), photo: f.photo.value, clearDate: f.clearDate ? f.clearDate.checked : false,
-    notify: f.notify.checked, attend: f.attend.checked, showCount: f.attend.checked && f.showCount.checked,
+    kind, title: f.title.value.trim(), message: f.message.value.replace(/\r/g, '').trim(),
+    date: kind === 'event' ? f.date.value : '', endDate: kind === 'event' ? f.endDate.value : '',
+    time: kind === 'event' ? f.time.value : '', keep: +f.keep.value, place: kind === 'event' ? f.place.value.trim() : '',
+    showUntil: kind === 'notice' ? f.showUntil.value : '', photo: f.photo.value,
+    notify: f.notify.checked, attend: kind === 'event' && f.attend.checked, showCount: kind === 'event' && f.attend.checked && f.showCount.checked,
   });
+  const draft = v => ({ id: a ? a.id : '', sent: a ? a.sent : today, type: v.kind, date: v.date, end_date: v.endDate, keep_after: v.keep, show_until: v.showUntil });
   const preview = () => {
+    $$('#kindSeg [data-k]', f).forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+    $$('.evonly', f).forEach(e => { e.hidden = kind !== 'event'; });
+    $$('.anonly', f).forEach(e => { e.hidden = kind !== 'notice'; });
     const v = val();
     $$('.count', f).forEach(c => {
       const n = (v[c.dataset.for] || '').length, max = c.dataset.for === 'title' ? TITLE_MAX : MESSAGE_MAX;
       c.textContent = `${n} / ${max}`; c.classList.toggle('over', n > max);
     });
-    const date = v.clearDate ? '' : v.date;
-    const sent = a ? sentAt(a) : Date.now();
-    const days = parseInt(v.days, 10);
-    const end = days >= 1 && days <= 365 ? sent + days * DAY : (dayStart(date) ?? sent) + 31 * DAY;
-    f.attend.disabled = !date; $('#attendRow').classList.toggle('off', !date);
-    f.showCount.disabled = !date || !f.attend.checked; $('#showCountRow').classList.toggle('off', f.showCount.disabled);
-    $('#pvNotif').hidden = !v.notify; // the phone notification, only when one will be sent
-    $('#pvNotif').innerHTML = `<b>${a ? '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: ' : ''}${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
-    $('#saveBtn').textContent = a ? (v.notify ? 'Save and notify again' : 'Save changes') : (v.notify ? 'Send to everyone' : 'Save without notification');
-    $('#pv').innerHTML = (v.photo ? `<img src="${RAW_IMG + encodeURIComponent(v.photo)}" alt="">` : '')
+    $$('#suChips [data-d]', f).forEach(b => b.classList.toggle('on', v.showUntil === addDays(today, +b.dataset.d)));
+    f.showCount.disabled = !f.attend.checked; $('#showCountRow').classList.toggle('off', f.showCount.disabled);
+    const end = until(draft(v));
+    const ev = kind === 'event';
+    let line = '';
+    if (ev && !v.date) line = 'Pick the event date to see until when devotees will see this.';
+    else {
+      line = `👁 Devotees will see this <b>until ${esc(fmtTime(end))}</b>`;
+      if (ev) {
+        const r = [7, 1].map(n => addDays(v.date, -n)).filter(d => d > today);
+        line += ` (${v.keep ? `event day + ${v.keep} day${v.keep > 1 ? 's' : ''}` : 'end of the event day'}).`
+          + (r.length ? ` ⏰ Reminders: ${r.map(d => esc(shortDate(d))).join(' and ')}, 8 AM.` : '');
+      } else line += '. No reminders for notices.';
+    }
+    $('#pvLine').innerHTML = line; $('#pvLine').className = 'pvline ' + (ev ? 'ev' : 'an');
+    $('#tipLine').hidden = ev || !/\b\d{1,2}(st|nd|rd|th)?\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/.-]\d{1,2}\b|ಜನವರಿ|ಫೆಬ್ರವರಿ|ಮಾರ್ಚ್|ಏಪ್ರಿಲ್|ಮೇ|ಜೂನ್|ಜುಲೈ|ಆಗಸ್ಟ್|ಸೆಪ್ಟೆಂಬರ್|ಅಕ್ಟೋಬರ್|ನವೆಂಬರ್|ಡಿಸೆಂಬರ್/i.test(v.title + ' ' + v.message);
+    $('#pvNotif').hidden = !v.notify;
+    $('#pvNotif').innerHTML = `<b>${a ? '✏️ ಪರಿಷ್ಕರಿಸಲಾಗಿದೆ: ' : ev ? '📅 ಹೊಸ ಕಾರ್ಯಕ್ರಮ: ' : '📢 '}${esc(v.title || 'Title')}</b>${esc(v.message.split('\n')[0] || '')}`;
+    $('#saveBtn').textContent = a ? (v.notify ? 'Save and notify again' : 'Save changes') : (v.notify ? (ev ? 'Post event' : 'Post notice') : 'Save without notification');
+    $('#pv').innerHTML = `<div class="kchips"><span class="kchip ${ev ? 'ev' : 'an'}">${ev ? '📅 ಕಾರ್ಯಕ್ರಮ' : '📢 ಪ್ರಕಟಣೆ'}</span></div>`
       + `<h3>${esc(v.title || 'Title')}</h3>`
-      + (date ? `<div class="d">📅 ${esc(fmtDate(date))}</div>` : '')
+      + (v.photo ? `<img src="${RAW_IMG + encodeURIComponent(v.photo)}" alt="">` : '')
+      + (ev && v.date ? `<div class="d">📅 ${esc(fmtDate(v.date))}${v.endDate && v.endDate > v.date ? ' – ' + esc(fmtDate(v.endDate)) : ''}${v.time ? ' · ' + esc(to12(v.time)) : ''}${v.place ? ' · 📍 ' + esc(v.place) : ''}</div>` : '')
       + (a ? `<div class="d">✏️ Edited · ${esc(fmtTime(Date.now()))}</div>` : '')
       + v.message.split(/\n+/).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('')
-      + (v.attend && date ? `<div class="pvatt"><b>ನೀವು ಬರುತ್ತೀರಾ?</b>${v.showCount ? `<em>🙋 ${a && S.attend?.counts?.[a.id] ? S.attend.counts[a.id].people : 0} ಜನ ಬರುತ್ತಿದ್ದಾರೆ</em>` : ''}<span>ಬರುತ್ತೇನೆ</span><span>ಬಹುಶಃ</span><span>ಇಲ್ಲ</span></div>` : '')
-      + `<div class="until">Showing until ${esc(fmtTime(end - 1))}</div>`;
+      + (v.attend && v.date ? `<div class="pvatt"><b>ನೀವು ಬರುತ್ತೀರಾ?</b>${v.showCount ? `<em>🙋 ${a && S.attend?.counts?.[a.id] ? S.attend.counts[a.id].people : 0} ಜನ ಬರುತ್ತಿದ್ದಾರೆ</em>` : ''}<span>ಬರುತ್ತೇನೆ</span><span>ಬಹುಶಃ</span><span>ಇಲ್ಲ</span></div>` : '')
+      + (ev && !v.date ? '' : `<div class="until">Showing until ${esc(fmtTime(end))}</div>`);
   };
+  $$('#kindSeg [data-k]', f).forEach(b => b.onclick = () => { kind = b.dataset.k; preview(); });
+  $$('#suChips [data-d]', f).forEach(b => b.onclick = () => { f.showUntil.value = addDays(today, +b.dataset.d); preview(); });
   f.oninput = preview; preview();
   f.onsubmit = ev => {
     if (ev.submitter && ev.submitter.value === 'cancel') return;
     ev.preventDefault();
     guard(() => saveAnn(a, val(), f));
   };
-  $('#dlg').showModal();
+  if (!$('#dlg').open) $('#dlg').showModal();
 }
 
-function check(v, isNew) {
-  if (isNew || v.title !== undefined) {
-    if (isNew && !v.title) return 'A title is needed.';
-    if (v.title && v.title.length > TITLE_MAX) return `The title is too long (at most ${TITLE_MAX} letters).`;
-  }
+function check(v, a) {
+  const isNew = !a;
+  if (isNew && !v.title) return 'A title is needed.';
+  if (v.title && v.title.length > TITLE_MAX) return `The title is too long (at most ${TITLE_MAX} letters).`;
   if (isNew && !v.message) return 'A message is needed.';
   if (v.message && v.message.length > MESSAGE_MAX) return `The message is too long (at most ${MESSAGE_MAX} letters).`;
-  if (v.days && !(/^\d{1,3}$/.test(v.days) && +v.days >= 1 && +v.days <= 365)) return 'Show for (days) must be a whole number from 1 to 365.';
-  if (v.date && v.date < new Date().toISOString().slice(0, 10)) return 'The event date has already passed.';
-  if (v.attend && (v.clearDate || !v.date)) return 'The 🙋 “I\'ll attend” button needs an event date.';
+  const today = ymdIST(Date.now());
+  if (v.kind === 'event') {
+    if (!v.date) return 'An event needs its event date.';
+    if (v.date < today && (isNew || v.date !== a.date)) return 'The event date has already passed.';
+    if (v.endDate && v.endDate < v.date) return 'The last day is before the event date.';
+    if (v.place.length > 120) return 'The place is too long (at most 120 letters).';
+  } else if (v.showUntil && v.showUntil < today) return '“Show until” has already passed.';
   return '';
 }
 
@@ -464,36 +554,63 @@ const toForm = msg => msg.split(/\n+/).map(s => s.trim()).filter(Boolean).join('
 
 async function saveAnn(a, v, f) {
   const err = $('.err', f);
-  const problem = check(v, !a);
+  const problem = check(v, a);
   if (problem) { err.textContent = problem; return; }
   $('#saveBtn').disabled = true;
   if (!(await freshAnn())) { $('#dlg').close(); if (a) annForm(a.id); return; }
+  const ev = v.kind === 'event';
   if (!a) {
-    const ask = v.notify ? 'Send this announcement and its notification to every devotee now?'
-                         : 'Add this announcement to the app now, without a notification?';
+    const ask = v.notify ? `Post this ${ev ? 'event' : 'notice'} and send its notification to every devotee now?`
+                         : `Add this ${ev ? 'event' : 'notice'} to the app now, without a notification?`;
     if (S.target === 'live' && !confirm(ask)) { $('#saveBtn').disabled = false; return; }
+    const extra = ev ? { type: 'event', end_date: v.endDate, keep_after: v.keep, event_time: v.time, place: v.place }
+                     : { type: 'notice', show_until: v.showUntil };
     $('#dlg').close();
-    await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, show_days: v.days, photo: v.photo,
-                              attend: v.attend && v.date ? 'true' : 'false', show_count: v.showCount && v.date ? 'true' : 'false', notify: v.notify ? 'true' : 'false' }, v.title);
+    await startForm('send', { title: v.title, message: toForm(v.message), event_date: v.date, photo: v.photo,
+                              attend: v.attend ? 'true' : 'false', show_count: v.showCount ? 'true' : 'false',
+                              notify: v.notify ? 'true' : 'false', extra: JSON.stringify(extra) }, v.title);
     return;
   }
   const inputs = { id: a.id };
+  const extra = {};
+  if (v.kind !== kindOf(a) || !a.type) extra.type = v.kind;
   if (v.title !== a.title) inputs.title = v.title;
   if (toForm(v.message) !== toForm(a.message || '')) inputs.message = toForm(v.message);
-  if (v.clearDate || (!v.date && a.date)) inputs.clear_event_date = 'true';
-  else if (v.date && v.date !== a.date) inputs.event_date = v.date;
-  if (v.days && +v.days !== a.days) inputs.show_days = v.days;
+  if (ev) {
+    if (v.date !== (a.date || '')) inputs.event_date = v.date;
+    if (v.endDate !== (a.end_date || '')) extra.end_date = v.endDate;
+    if (v.time !== (a.event_time || '')) extra.event_time = v.time;
+    if (v.place !== (a.place || '')) extra.place = v.place;
+    if (v.keep !== keepOf(a) || (kindOf(a) !== 'event' && v.keep !== 1)) extra.keep_after = v.keep;
+  } else if (v.showUntil !== ymdIST(until(a)) || kindOf(a) !== 'notice') extra.show_until = v.showUntil;
   if (!v.photo && a.image) inputs.clear_photo = 'true';
   else if (v.photo && v.photo !== a.image) inputs.photo = v.photo;
   if (v.attend !== !!a.attend) inputs.attend = v.attend ? 'on' : 'off';
   if (v.showCount !== !!a.show_count) inputs.show_count = v.showCount ? 'on' : 'off';
+  if (Object.keys(extra).length) inputs.extra = JSON.stringify(extra);
   if (Object.keys(inputs).length === 1) { err.textContent = 'Nothing has changed.'; $('#saveBtn').disabled = false; return; }
   if (v.notify) {
-    if (S.target === 'live' && !confirm('Save the changes and send the announcement to every devotee again as a notification?')) { $('#saveBtn').disabled = false; return; }
+    if (S.target === 'live' && !confirm('Save the changes and send the post to every devotee again as a notification?')) { $('#saveBtn').disabled = false; return; }
     inputs.notify = 'true';
   }
   $('#dlg').close();
-  await startForm('edit', inputs, `${a.id} (${Object.keys(inputs).filter(k => k !== 'id').join(', ')})`);
+  const what = Object.keys(inputs).filter(k => k !== 'id' && k !== 'extra').concat(Object.keys(extra));
+  await startForm('edit', inputs, `${a.id} (${what.join(', ')})`);
+}
+
+/** One tap from the list: + Extend 1 week (notices) or End now. */
+async function quickAnn(id, what) {
+  if (!(await freshAnn())) return;
+  const a = find(id);
+  if (!a) return;
+  if (what === 'extend') {
+    const to = ymdIST(Math.max(until(a), Date.now()) + 7 * DAY);
+    if (!confirm(`Show “${a.title}” one more week, until ${fmtDate(to)}?`)) return;
+    await startForm('edit', { id, extra: JSON.stringify({ extend_days: 7 }) }, `${id} (extended to ${to})`);
+  } else {
+    if (!confirm(`End “${a.title}” now?\nIt leaves the app and its notification is cleared. It stays under Ended.`)) return;
+    await startForm('edit', { id, extra: JSON.stringify({ end_now: true }) }, `${id} (ended now)`);
+  }
 }
 
 async function removeAnn(id) {

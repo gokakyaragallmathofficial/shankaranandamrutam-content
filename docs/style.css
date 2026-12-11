@@ -182,3 +182,31 @@ button.ob{border:1.8px solid #E64A19;color:#C63D14;background:#fff;border-radius
 .tagc{background:#FFF3C4;color:#8a5a00;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700}
 .tago{background:#E0E0E0;color:#555;border-radius:10px;padding:1px 8px;font-size:12px;font-weight:700}
 button.busy{opacity:.6;pointer-events:none}
+
+/* Events and notices (📅 / 📢) */
+.kindpick { display: flex; gap: 12px; margin: 10px 0 16px; }
+.kindpick button { flex: 1; text-align: left; padding: 16px 12px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 6px; }
+.kindpick button b { font-size: 17px; }
+.kindpick button span { font-size: 13px; color: var(--soft); line-height: 1.4; font-weight: normal; }
+.kindpick button:hover { border-color: #C63D14; background: #FFF1E8; }
+.seg { display: flex; background: #F3E3D7; border-radius: 12px; padding: 4px; margin-bottom: 8px; }
+.seg button { flex: 1; border: 0; background: transparent; border-radius: 9px; padding: 8px 0; font-weight: 700; color: #8a6a55; }
+.seg button.on { background: #fff; color: #C63D14; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.two { display: flex; gap: 10px; }
+.two > label { flex: 1; min-width: 0; }
+#suChips button.on { background: #FFE6DA; border-color: #C63D14; color: #9A3210; font-weight: 700; }
+.kchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.kchip { font-size: 11.5px; font-weight: 700; line-height: 16px; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.kchip.ev { background: #FDE7DC; color: #8E1B12; }
+.kchip.an { background: #E3F2FD; color: #1565C0; }
+.kchip.dt { background: #FFF3C4; color: #7A1E0E; }
+.kchip.cd { background: #E8F5E9; color: #1B5E20; }
+.card.ann.ev { border-left: 5px solid #8E1B12; }
+.card.ann.an { border-left: 5px solid #1E88E5; }
+.thumb.kindicon { width: 72px; height: 72px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 30px; }
+.thumb.kindicon.ev { background: #E64A19; }
+.thumb.kindicon.an { background: #7A1E0E; }
+.pvline { margin-top: 12px; border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+.pvline.ev { background: #FDE7DC; color: #8E1B12; }
+.pvline.an { background: #E3F2FD; color: #1565C0; }
+.tipline { margin-top: 8px; background: #FFF3E0; border: 1px solid #FFCC80; border-radius: 10px; padding: 7px 10px; font-size: 12.5px; }
