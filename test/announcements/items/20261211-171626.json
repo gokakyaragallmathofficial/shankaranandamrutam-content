@@ -10,5 +10,6 @@
  "end_date": "2026-12-11",
  "keep_after": 1,
  "publish_at": "2026-12-11T17:20:00+05:30",
- "notify_later": true
+ "notify_later": true,
+ "announced": true
 }
