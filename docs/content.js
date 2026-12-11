@@ -580,7 +580,11 @@ function bankForm(s) {
     <div class="two"><label>80G registration<input type="text" name="reg80g" value="${esc(b.reg80g || '')}"></label>
       <label>CSR number<input type="text" name="csr" value="${esc(b.csr || '')}"></label></div>
     <div class="two"><label>NGO Darpan<input type="text" name="darpan" value="${esc(b.darpan || '')}"></label>
-      <label>Trust registration<input type="text" name="trust" value="${esc(b.trust || '')}"></label></div>`,
+      <label>Trust registration<input type="text" name="trust" value="${esc(b.trust || '')}"></label></div>
+    ${four('bankName', 'Bank name devotees see (Bank tab, share, receipts)', typeof b.bankName === 'object' && b.bankName ? b.bankName : { kn: 'ಯೂನಿಯನ್ ಬ್ಯಾಂಕ್ ಆಫ್ ಇಂಡಿಯಾ', mr: 'युनियन बँक ऑफ इंडिया', hi: 'यूनियन बैंक ऑफ इंडिया', en: 'Union Bank of India' })}
+    ${four('accNameShow', 'Account name devotees see in the app (Bank tab, receipts)', b.accNameShow || { kn: b.accName, mr: b.accName, hi: b.accName, en: b.accName })}
+    ${four('upiName', 'UPI name devotees see in the app (Pay with UPI)', u.name || { kn: u.payee, mr: u.payee, hi: u.payee, en: u.payee })}
+    <p class="hint">The app shows these in each language (bank name from devotee app 9.34). If you change “Account name” or “UPI payee name” above and leave these as they were, they follow the new name.</p>`,
   f => {
     const g = n => (f.elements[n]?.value || '').trim();
     const acc = g('acc').replace(/\s/g, '');
@@ -594,6 +598,17 @@ function bankForm(s) {
     const d = JSON.parse(JSON.stringify(s));
     Object.assign(d.upi, { id: g('upi'), payee: g('payee'), qrUri: g('qr') });
     Object.assign(d.bank, { accNo: acc, ifsc, accName: g('accName'), reg80g: g('reg80g'), csr: g('csr'), darpan: g('darpan'), trust: g('trust') });
+    // The app shows these 4-language names. A language left as the old name follows the new one.
+    const follow = (shown, oldName, newName) => {
+      const o = {};
+      for (const [l] of LANGS4) o[l] = (shown[l] || '').trim() === '' || ((shown[l] || '').trim() === (oldName || '').trim() && newName !== oldName) ? newName : shown[l].trim();
+      return o;
+    };
+    d.bank.accNameShow = follow(readFour(f, 'accNameShow'), b.accName, d.bank.accName);
+    d.upi.name = follow(readFour(f, 'upiName'), u.payee, d.upi.payee);
+    if (!d.upi.name.kn) d.upi.name = follow(readFour(f, 'upiName'), u.payee, d.upi.payee || d.bank.accName);
+    d.bank.bankName = readFour(f, 'bankName');
+    { const m = missing4(d.bank.bankName); if (m.length) return `Bank name missing in: ${m.join(', ')}.`; }
     if (JSON.stringify(d) === JSON.stringify(s)) return 'Nothing has changed.';
     const moneyChanged = d.upi.id !== u.id || d.upi.qrUri !== u.qrUri || acc !== String(b.accNo) || ifsc !== b.ifsc || d.bank.accName !== b.accName;
     guard(() => saveFile('seva.json', d, 'Seva: bank / UPI details',
@@ -1139,7 +1154,8 @@ const RC_WORDS = {
   en: { title: 'Seva Receipt', name: 'Devotee', seva: 'Seva', got: 'Received by the Math', bless: 'May Guru’s grace be with you always' },
 };
 const BANKS = { UBIN: 'Union Bank of India', SBIN: 'State Bank of India', CNRB: 'Canara Bank', KKBK: 'Kotak Mahindra Bank', HDFC: 'HDFC Bank', ICIC: 'ICICI Bank', BARB: 'Bank of Baroda', KARB: 'Karnataka Bank' };
-const bankName = ifsc => BANKS[String(ifsc || '').slice(0, 4).toUpperCase()] || '';
+// The name set in Bank and UPI (English) wins; else guess it from the IFSC.
+const bankName = (ifsc, set) => (set && typeof set === 'object' ? set.en : set) || BANKS[String(ifsc || '').slice(0, 4).toUpperCase()] || '';
 
 function rupeeWords(n) {
   n = Math.floor(Number(n) || 0);
@@ -1241,7 +1257,7 @@ function bankText(s) {
     'Sri Sadguru Yaragalla Swami Samsthan Math', '',
     'Devotees who wish to donate to the Math may send it to the account below by cheque / DD / money order / cash.', '',
     `Account Name: ${b.accName || ''}`, `Account No: ${b.accNo || ''}`, `IFSC: ${b.ifsc || ''}`,
-    bankName(b.ifsc) ? `Bank: ${bankName(b.ifsc)}` : '', u.id ? `UPI ID: ${u.id}` : '', '',
+    bankName(b.ifsc, b.bankName) ? `Bank: ${bankName(b.ifsc, b.bankName)}` : '', u.id ? `UPI ID: ${u.id}` : '', '',
     'Donations are exempt under Sections 12A and 80G of the Income Tax Act, 1961.',
     b.reg80g ? `80G Reg ID: ${b.reg80g}` : '', b.csr ? `CSR ID: ${b.csr}` : '', b.darpan ? `Darpan ID: ${b.darpan}` : '', b.trust ? `Trust ID: ${b.trust}` : '',
     '', `📲 ${APP_LINK}`,
@@ -1256,7 +1272,7 @@ async function bankPicture(s) {
   // bank card
   const g = c.createLinearGradient(60, 340, W - 60, 700); g.addColorStop(0, '#7A1212'); g.addColorStop(0.6, '#B3261E'); g.addColorStop(1, '#D4741A');
   round(c, 60, 340, W - 120, 380, 34); c.fillStyle = g; c.fill();
-  c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = `600 32px ${FONT}`; c.fillText(bankName(b.ifsc) || 'Bank', 110, 410);
+  c.fillStyle = '#fff'; c.textAlign = 'left'; c.font = `600 32px ${FONT}`; c.fillText(bankName(b.ifsc, b.bankName) || 'Bank', 110, 410);
   c.font = `800 64px ${FONT}`; c.fillText(String(b.accNo || '').replace(/(\d{4})(?=\d)/g, '$1 '), 110, 510);
   c.globalAlpha = .8; c.font = `600 22px ${FONT}`; c.fillText('ACCOUNT NAME', 110, 570); c.fillText('IFSC', 760, 570); c.globalAlpha = 1;
   c.font = `700 30px ${FONT}`; wrapLines(c, b.accName || '', 600).slice(0, 3).forEach((l, i) => c.fillText(l, 110, 612 + i * 38));
