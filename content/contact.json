@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "phone": "+91 99806 13267",
  "email": "gokakyaragallmathofficial@gmail.com",
  "maps": "https://maps.app.goo.gl/HgScWB8pUpKyV5EH8",
@@ -63,5 +63,15 @@
    },
    "url": "https://www.facebook.com/share/1EAGtmsRi9/"
   }
- ]
+ ],
+ "website": {
+  "on": true,
+  "url": "https://yaragallmath.org",
+  "title": {
+   "kn": "ಮಠದ ವೆಬ್‌ಸೈಟ್",
+   "mr": "मठाची वेबसाइट",
+   "hi": "मठ की वेबसाइट",
+   "en": "Math website"
+  }
+ }
 }

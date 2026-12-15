@@ -1,5 +1,5 @@
-/* Admin dashboard for the Math's app. It only READS this repository and STARTS the checked
-   GitHub forms (workflows); every change is checked and saved by those forms. Nothing is stored
+/* Admin dashboard for the Math's app. It READS this repository, STARTS the checked
+   GitHub forms (workflows) that check and save every change, and saves uploaded photos (Photos page). Nothing is stored
    anywhere except the access key, on this device. */
 'use strict';
 
@@ -11,7 +11,7 @@ const KEY_NAME = 'Math admin dashboard';
 const RENEW_URL = 'https://github.com/settings/personal-access-tokens/new?' + new URLSearchParams({
   name: KEY_NAME,
   description: 'Admin dashboard: starts the announcement and Nudimuttu forms of shankaranandamrutam-content',
-  target_name: OWNER, expires_in: '366', actions: 'write', contents: 'read',
+  target_name: OWNER, expires_in: '366', actions: 'write', contents: 'write',
 }).toString();
 const WARN_DAYS = 14;
 const TITLE_MAX = 120, MESSAGE_MAX = 5000, MAX_LINKS = 10;

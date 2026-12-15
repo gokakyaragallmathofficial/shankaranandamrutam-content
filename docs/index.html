@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>ಶ್ರೀಶಂಕರಾನಂದಾಮೃತಮ್ · Admin</title>
-<link rel="stylesheet" href="style.css?v=202612112200">
+<link rel="stylesheet" href="style.css?v=202612151710">
 </head>
 <body>
 <header class="top">
@@ -15,6 +15,7 @@
     <button data-page="books">📖 Books</button>
     <button data-page="ntext">💬 Nudimuttu</button>
     <button data-page="utsava">🎉 Utsava</button>
+    <button data-page="photos">📷 Photos</button>
     <button data-page="seva">🙏 Seva · Bank · UPI</button>
     <button data-page="contact">📞 Contact</button>
     <button data-page="sankalpa">📿 Parayana sankalpa</button>
@@ -42,12 +43,12 @@
 <!-- Sign-in -->
 <main id="signin" class="page narrow" hidden>
   <h1>Sign in</h1>
-  <p>This page starts the Math's checked GitHub forms. It never changes anything by itself.
+  <p>This page starts the Math's checked GitHub forms. It changes nothing by itself; photos you upload are saved straight into the repository.
      It needs a GitHub access key for this repository only, pasted once on this device.</p>
   <ol class="steps">
     <li><a id="makeKey" target="_blank" rel="noopener">Open GitHub's key page</a> (name, 1 year, and the two permissions are filled in).</li>
     <li>Under <b>Repository access</b> choose <b>Only select repositories</b> → <b>shankaranandamrutam-content</b>.</li>
-    <li>Check: <b>Actions: Read and write</b>, <b>Contents: Read-only</b>. Tap <b>Generate token</b> and copy it.</li>
+    <li>Check: <b>Actions: Read and write</b>, <b>Contents: Read and write</b> (needed to upload photos). Tap <b>Generate token</b> and copy it.</li>
   </ol>
   <label>Access key<input id="key" type="password" autocomplete="off" placeholder="github_pat_…"></label>
   <label>Expires on (as GitHub shows it)<input id="expiry" type="date"></label>
@@ -124,6 +125,16 @@
 </main>
 
 <main id="seva" class="page" hidden>
+  <div class="cols">
+    <section class="ccontent"></section>
+    <aside>
+      <h3>Progress</h3>
+      <div class="runs"><p class="soft">Changes you start appear here.</p></div>
+    </aside>
+  </div>
+</main>
+
+<main id="photos" class="page" hidden>
   <div class="cols">
     <section class="ccontent"></section>
     <aside>
@@ -227,8 +238,8 @@
 <!-- Dialog -->
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 
-<script src="content.js?v=202612112200"></script>
-<script src="app.js?v=202612112200"></script>
-<script type="module" src="private.js?v=202612112200"></script>
+<script src="content.js?v=202612151710"></script>
+<script src="app.js?v=202612151710"></script>
+<script type="module" src="private.js?v=202612151710"></script>
 </body>
 </html>

@@ -289,6 +289,51 @@ class ContentForms(unittest.TestCase):
         r = self.run_op('file-set', FILE='annadana.json', DATA=json.dumps(good))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_contact_website_link(self):
+        c = self.book('contact.json')
+        title = {'kn': 'ಮಠದ ವೆಬ್‌ಸೈಟ್', 'mr': 'मठाची वेबसाइट', 'hi': 'मठ की वेबसाइट', 'en': 'Math website'}
+        for bad in ({'on': True, 'url': 'http://yaragallmath.org', 'title': title},
+                    {'on': True, 'url': 'https://yaragallmath.org', 'title': dict(title, hi='')},
+                    {'on': 'yes', 'url': 'https://yaragallmath.org', 'title': title}):
+            r = self.run_op('file-set', FILE='contact.json', DATA=json.dumps(dict(c, website=bad)))
+            self.assertNotEqual(r.returncode, 0, bad)
+        r = self.run_op('file-set', FILE='contact.json', DATA=json.dumps(dict(c, website={'on': False, 'url': '', 'title': {}})))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.run_op('file-set', FILE='contact.json', DATA=json.dumps(dict(c, website={'on': True, 'url': 'https://yaragallmath.org', 'title': title})))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.book('contact.json')['website']['url'], 'https://yaragallmath.org')
+
+    def test_new_tile_names(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+        import content
+        self.assertEqual(content.BOOKS['Stuti.json']['kn'], 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ')
+        self.assertEqual(content.BOOKS['Stuti.json']['en'], 'Sri Shankaranand Swami Stuti')
+        self.assertEqual(content.STORY_NAME['kn'], 'ಶ್ರೀ ಸಿದ್ಧ ಶಂಕರ ಸ್ವಾಮಿ ಚರಿತ್ರೆ')
+        for names in (content.BOOKS['Stuti.json'], content.STORY_NAME):
+            self.assertEqual(set(names), {'kn', 'mr', 'hi', 'en'})
+            self.assertTrue(all(v.strip() for v in names.values()))
+
+    def test_about_me_photos(self):
+        bl = lambda l='': [b for b in self.book(f'i18n/{l}/content.json' if l else 'content.json')['pages']['nanna_bagge']['blocks']]
+        pics = lambda l='': [b['image'] for b in bl(l) if b['type'] == 'image']
+        run = lambda **x: self.run_op('page-images', IMAGES=json.dumps({'page': 'nanna_bagge', **x}))
+        self.assertNotEqual(run(op='add', images=['media/not-there.jpg']).returncode, 0)
+        self.assertNotEqual(run(op='add', images=['../secret.jpg']).returncode, 0)
+        self.assertNotEqual(self.run_op('page-images', IMAGES=json.dumps({'page': 'parichaya', 'op': 'add', 'images': ['media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg']})).returncode, 0)
+        r = run(op='cover', images=['media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg'])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = run(op='add', images=['media/Screenshot_2025-01-22-10-55-27-54_965bbf4d18d205f782c6b8409c5773a4.jpg', 'media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg'])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for l in ('', 'mr', 'hi', 'en'):
+            self.assertEqual(pics(l), ['media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg', 'media/Screenshot_2025-01-22-10-55-27-54_965bbf4d18d205f782c6b8409c5773a4.jpg', 'media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg'], l)
+        texts = [b for b in bl() if b['type'] == 'text']
+        self.assertTrue(texts)                              # the words stay
+        self.assertNotEqual(run(op='remove', index=0).returncode, 0)   # the round photo can't be removed
+        r = run(op='remove', index=1)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for l in ('', 'mr', 'hi', 'en'):
+            self.assertEqual(pics(l), ['media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg', 'media/Screenshot_2025-01-21-15-57-31-48_965bbf4d18d205f782c6b8409c5773a4.jpg'], l)
+
 
 if __name__ == '__main__':
     unittest.main()

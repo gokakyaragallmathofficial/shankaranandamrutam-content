@@ -42,8 +42,8 @@ BOOKS = {
     'Kavyamruta.json': {'kn': 'ಕಾವ್ಯಾಮೃತ', 'mr': 'काव्यामृत', 'hi': 'काव्यामृत', 'en': 'Kavyamruta'},
     'ParampareHadugalu.json': {'kn': 'ಗುರು ಪರಂಪರೆ ಹಾಡುಗಳು', 'mr': 'गुरु परंपरा गीते', 'hi': 'गुरु परंपरा गीत',
                                'en': 'Guru Parampare Hadugalu'},
-    'Stuti.json': {'kn': 'ಶ್ರೀ ಗುರು ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ', 'mr': 'श्री गुरु शंकरानंद स्वामी स्तुती',
-                   'hi': 'श्री गुरु शंकरानंद स्वामी स्तुति', 'en': 'Sri Guru Shankarananda Swami Stuti'},
+    'Stuti.json': {'kn': 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ', 'mr': 'श्री शंकरानंद स्वामी स्तुती',
+                   'hi': 'श्री शंकरानंद स्वामी स्तुति', 'en': 'Sri Shankaranand Swami Stuti'},
     'GuruCharitamruta.json': {'kn': 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'mr': 'श्री शंकरानंद स्वामी चरित्र',
                               'hi': 'श्री शंकरानंद स्वामी चरित्र', 'en': 'Sri Shankaranand Swami Charitre'},
 }
@@ -517,6 +517,16 @@ def check_file(name, data):
             missing = [l for l in LANGS if not str((s.get('label') or {}).get(l, '')).strip()]
             if missing:
                 raise Fail(f'The name of {s.get("url")} is missing in: {", ".join(missing)}.')
+        web = data.get('website')
+        if web is not None:
+            if not isinstance(web, dict) or not isinstance(web.get('on', False), bool):
+                raise Fail('The Math website setting is not valid.')
+            if web.get('on'):
+                if not re.fullmatch(r'https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(/[^\s]*)?', str(web.get('url', '')).strip()):
+                    raise Fail('The Math website link must be a full https:// address.')
+                missing = [l for l in LANGS if not str((web.get('title') or {}).get(l, '')).strip()]
+                if missing:
+                    raise Fail(f'The Math website title is needed in all 4 languages (missing: {", ".join(missing)}).')
         sw = str(data.get('sevaWhatsapp', '')).strip()
         if sw and not re.fullmatch(r'\+?\d{10,15}', sw.replace(' ', '').replace('-', '')):
             raise Fail('The seva booking WhatsApp number is not valid (like +91 99806 13267).')
@@ -941,9 +951,12 @@ def notify_song(name, r):
     say('Notification sent.')
 
 
-# ---------- Siddha Shankar Charitre (content.json page "story"), one section in all 4 languages ----------
+# ---------- Sri Siddha Shankar Swami Charitre (content.json page "story"), one section in all 4 languages ----------
 
 STORY = 'story'
+# The Home tile name of this page (same in the devotee app, Admin website and Admin app).
+STORY_NAME = {'kn': 'ಶ್ರೀ ಸಿದ್ಧ ಶಂಕರ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'mr': 'श्री सिद्ध शंकर स्वामी चरित्र',
+              'hi': 'श्री सिद्ध शंकर स्वामी चरित्र', 'en': 'Sri Siddha Shankar Swami Charitre'}
 STORY_TYPES = ('text', 'heading')
 
 
@@ -1013,7 +1026,74 @@ def op_story():
             write_json(path(name), pages[l])
         return f'section {i + 1} {op}'
 
-    desc, _ = save_with_retry(apply, lambda d: f'Siddha Shankar Charitre: {d}', [folder()])
+    desc, _ = save_with_retry(apply, lambda d: f'{STORY_NAME["en"]}: {d}', [folder()])
+    publish()
+    finish_ok(f'Saved: {desc}')
+
+
+# ---------- photos of a page (About Me): the same pictures in all 4 language copies ----------
+
+PHOTO_PAGES = ('nanna_bagge',)
+
+
+def op_page_images():
+    """IMAGES = JSON {page, op: cover|add|remove, images: [media/x.jpg, ...], index}.
+    cover: the page's first picture (the round photo) becomes images[0].
+    add: the pictures go in after the first picture, in order. remove: takes out the picture at index.
+    The photo files were saved into media/ by the Admin website or app just before."""
+    try:
+        x = json.loads(env('IMAGES'))
+    except Exception:
+        raise Fail('The photo change is not valid.')
+    page, op = x.get('page'), x.get('op')
+    if page not in PHOTO_PAGES:
+        raise Fail(f'Photos can only be changed here on: {", ".join(PHOTO_PAGES)}.')
+    if op not in ('cover', 'add', 'remove'):
+        raise Fail(f'Unknown action {op}.')
+    images = [str(i) for i in (x.get('images') or [])]
+    if op != 'remove':
+        if not images or len(images) > 30:
+            raise Fail('Choose between 1 and 30 photos.')
+        for img in images:
+            if not MEDIA_RE.match(img):
+                raise Fail(f'Picture name not allowed: {img}')
+
+    def apply():
+        for img in images:
+            if op != 'remove' and not os.path.isfile(folder() + img):
+                raise Fail(f'The photo {img} was not saved. Upload it again.')
+        pages = {l: load(n) for l, n in story_files().items()}
+        lists = {l: pages[l].setdefault('pages', {}).get(page, {}).get('blocks') for l in LANGS}
+        for l, b in lists.items():
+            if not isinstance(b, list):
+                raise Fail(f'The {l} copy of the page is missing.')
+        for l in LANGS:
+            b = lists[l]
+            pics = [i for i, blk in enumerate(b) if blk.get('type') == 'image']
+            if op == 'cover':
+                if pics:
+                    b[pics[0]] = {'type': 'image', 'image': images[0]}
+                else:
+                    b.insert(0, {'type': 'image', 'image': images[0]})
+            elif op == 'add':
+                at = pics[0] + 1 if pics else 0
+                for k, img in enumerate(images):
+                    b.insert(at + k, {'type': 'image', 'image': img})
+            else:
+                try:
+                    i = int(x.get('index'))
+                except (TypeError, ValueError):
+                    raise Fail('Picture number is not valid.')
+                if i not in pics:
+                    raise Fail('That picture is not there (someone changed it?). Reload and try again.')
+                if i == pics[0]:
+                    raise Fail('The round photo can be changed but not removed.')
+                b.pop(i)
+        for l, name in story_files().items():
+            write_json(path(name), pages[l])
+        return f'{page}: photos {op} ({len(images) or 1})'
+
+    desc, _ = save_with_retry(apply, lambda d: d, [folder()])
     publish()
     finish_ok(f'Saved: {desc}')
 
@@ -1056,7 +1136,7 @@ def check():
 
 OPS = {'song-add': op_song, 'song-edit': op_song, 'song-move': op_song, 'song-archive': op_song,
        'song-restore': op_song, 'nudi-add': op_nudi, 'nudi-edit': op_nudi, 'nudi-move': op_nudi,
-       'nudi-archive': op_nudi, 'nudi-restore': op_nudi, 'page-set': op_page, 'story-section': op_story, 'file-set': op_file}
+       'nudi-archive': op_nudi, 'nudi-restore': op_nudi, 'page-set': op_page, 'story-section': op_story, 'page-images': op_page_images, 'file-set': op_file}
 
 
 def main():

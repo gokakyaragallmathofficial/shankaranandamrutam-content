@@ -5,20 +5,20 @@
    Loaded before app.js; everything here runs only after app.js has loaded. */
 'use strict';
 
-const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'seva', 'contact', 'sankalpa', 'patrike', 'pages', 'features', 'blessings'];
+const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'photos', 'seva', 'contact', 'sankalpa', 'patrike', 'pages', 'features', 'blessings'];
 const LANGS4 = [['kn', 'ಕನ್ನಡ'], ['mr', 'मराठी'], ['hi', 'हिन्दी'], ['en', 'English']];
 const BOOKS = [
   ['KavyaLahari.json', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
   ['KavyaSudha.json', 'ಕಾವ್ಯ ಸುಧಾ', 'Kavya Sudha'],
   ['Kavyamruta.json', 'ಕಾವ್ಯಾಮೃತ', 'Kavyamruta'],
   ['ParampareHadugalu.json', 'ಗುರು ಪರಂಪರೆ ಹಾಡುಗಳು', 'Guru Parampare Hadugalu'],
-  ['Stuti.json', 'ಸ್ವಾಮಿ ಸ್ತುತಿ', 'Swami Stuti'],
+  ['Stuti.json', 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ', 'Sri Shankaranand Swami Stuti'],
   ['GuruCharitamruta.json', 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'Sri Shankaranand Swami Charitre'],
 ];
 // Books whose Marathi / Hindi / English are full translations (i18n/<lang>/<book>): all 4 languages are needed.
 const TR_BOOKS = ['GuruCharitamruta.json'];
 const isTr = f => TR_BOOKS.includes(f);
-// Siddha Shankar Charitre is the content.json page "story": shown in Books, edited one section at a time in all 4 languages.
+// Sri Siddha Shankar Swami Charitre is the content.json page "story": shown in Books, edited one section at a time in all 4 languages.
 const STORY_TAB = 'story';
 const STORY_FILES = [['kn', 'content.json'], ['mr', 'i18n/mr/content.json'], ['hi', 'i18n/hi/content.json'], ['en', 'i18n/en/content.json']];
 const PAGE_NAMES = {
@@ -72,7 +72,7 @@ async function contentShow(page, force) {
   if (!force && host.dataset.loaded === S.target) return;
   host.innerHTML = '<div class="empty">Loading…</div>';
   try {
-    const draw = ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages, features: drawFeatures, blessings: drawBlessings })[page];
+    const draw = ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, photos: drawPhotos, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages, features: drawFeatures, blessings: drawBlessings })[page];
     if (!draw) { if (window.privShow) await window.privShow(page, true); return; }   // v9.24 private tabs (private.js)
     await draw(force);
     host.dataset.loaded = S.target;
@@ -120,7 +120,7 @@ const testTag = () => (S.target === 'test' ? ' (test)' : '');
 // ---------------- Books ----------------
 
 const bookTabs = () => BOOKS.map(([f, kn, en]) => `<button data-book="${f}" class="${f === C.book ? 'on' : ''}" title="${esc(en)}">${esc(kn)}</button>`).join('')
-  + `<button data-book="${STORY_TAB}" class="${C.book === STORY_TAB ? 'on' : ''}" title="Siddha Shankar Charitre">ಸಿದ್ಧ ಶಂಕರ ಚರಿತ್ರೆ</button>`;
+  + `<button data-book="${STORY_TAB}" class="${C.book === STORY_TAB ? 'on' : ''}" title="Sri Siddha Shankar Swami Charitre">ಶ್ರೀ ಸಿದ್ಧ ಶಂಕರ ಸ್ವಾಮಿ ಚರಿತ್ರೆ</button>`;
 
 async function drawBooks(force) {
   if (C.book === STORY_TAB) return drawStory(force);
@@ -189,7 +189,7 @@ async function gzip64(text) {
 
 async function storySend(x, label) {
   for (const [, f] of STORY_FILES) if (!(await cfresh(f))) return;
-  await csave('story-section', { section: await gzip64(JSON.stringify(x)) }, `ಸಿದ್ಧ ಶಂಕರ ಚರಿತ್ರೆ: ${label}`);
+  await csave('story-section', { section: await gzip64(JSON.stringify(x)) }, `ಶ್ರೀ ಸಿದ್ಧ ಶಂಕರ ಸ್ವಾಮಿ ಚರಿತ್ರೆ: ${label}`);
 }
 
 async function drawStory(force) {
@@ -232,7 +232,7 @@ async function drawStory(force) {
 function storyForm(all, i) {
   const n = all.kn.blocks.length;
   const b = i === null ? null : all.kn.blocks[i];
-  dialog(`<h2><span>${b ? 'Edit section' : 'New section'}</span>${b ? ' ' + (i + 1) : ''} · ಸಿದ್ಧ ಶಂಕರ ಚರಿತ್ರೆ${testTag()}</h2>
+  dialog(`<h2><span>${b ? 'Edit section' : 'New section'}</span>${b ? ' ' + (i + 1) : ''} · ಶ್ರೀ ಸಿದ್ಧ ಶಂಕರ ಸ್ವಾಮಿ ಚರಿತ್ರೆ${testTag()}</h2>
     <p class="hint"><span>All 4 languages are needed</span>: ಕನ್ನಡ, मराठी, हिंदी, English. <span>A blank line starts a new paragraph.</span></p>
     ${b ? '' : `<div class="two"><label>Kind<select name="kind"><option value="text">Paragraphs</option><option value="heading">Heading</option></select></label>
       <label><span>Place</span> <span class="hint">(1–${n + 1}; <span>blank: before the signature</span>)</span><input type="number" name="place" min="1" max="${n + 1}"></label></div>`}
@@ -741,11 +741,13 @@ function bankForm(s) {
 
 // Contact
 
+const WEB_TITLE = { kn: 'ಮಠದ ವೆಬ್‌ಸೈಟ್', mr: 'मठाची वेबसाइट', hi: 'मठ की वेबसाइट', en: 'Math website' };
+
 async function drawContact(force) {
   const c = await cload('contact.json', force);
   const host = $('#contact .ccontent');
   host.innerHTML = `<div class="card"><div class="body"><h4>${esc(c.name?.kn)}</h4><div class="meta">
-      <span>📞 ${esc(c.phone)}</span><span>🙏 Seva bookings: ${esc(c.sevaWhatsapp || c.phone + ' (same as phone)')}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span>
+      <span>📞 ${esc(c.phone)}</span><span>🙏 Seva bookings: ${esc(c.sevaWhatsapp || c.phone + ' (same as phone)')}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span><span>🌐 ${c.website?.on ? esc(c.website.url) : 'Website: off'}</span>
       <span>${c.social.length} social links</span></div></div><div class="actions"><button class="primary" id="ctEdit">Edit</button></div></div>`;
   $('#ctEdit').onclick = () => contactForm(c);
 }
@@ -761,6 +763,10 @@ function contactForm(c) {
     ${four('name', 'Math name', c.name)}
     ${four('place', 'Address / place', c.place)}
     ${four('placeShort', 'Place (short)', c.placeShort)}
+    <fieldset class="four" style="grid-template-columns:1fr"><legend>Math website <span class="hint">(a card on the app's Contact page; switch it off to hide it, no new app needed)</span></legend>
+      <label class="chk"><input type="checkbox" name="webOn" ${c.website?.on ? 'checked' : ''}> <span>Show the website in the app</span></label>
+      <label>Website link<input type="text" name="webUrl" value="${esc(c.website?.url || '')}" placeholder="https://…"></label></fieldset>
+    ${four('webTitle', 'Website card title', c.website?.title || WEB_TITLE)}
     <fieldset class="four" style="grid-template-columns:1fr"><legend>Social and other links <span class="hint">(shown on the app's Contact page, in this order; at most ${SOCIAL_MAX})</span></legend>
       <div id="socRows"></div>
       <div><button type="button" id="socAdd">＋ Add a link</button></div></fieldset>`,
@@ -788,6 +794,13 @@ function contactForm(c) {
     }
     if (d.social.length > SOCIAL_MAX) return `At most ${SOCIAL_MAX} links.`;
     if ([d.maps, d.whatsapp].some(u => u && !u.startsWith('https://'))) return 'Every link must start with https://';
+    const web = { on: !!f.elements.webOn?.checked, url: g('webUrl'), title: readFour(f, 'webTitle') };
+    if (web.on || web.url || c.website) {
+      if (web.on && !/^https:\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/\S*)?$/.test(web.url)) return 'The Math website link must be a full https:// address.';
+      const mw = missing4(web.title);
+      if (web.on && mw.length) return `The website card title is missing in: ${mw.join(', ')}.`;
+      d.website = web;
+    }
     if (JSON.stringify(d) === JSON.stringify(c)) return 'Nothing has changed.';
     guard(() => saveFile('contact.json', d, 'Contact details', 'Save the contact details to the app?'));
     return '';
@@ -1466,4 +1479,161 @@ async function bankShareView(s) {
   await pictureView('Bank share preview', cv, 'bank-details', bankText(s), [['save', '🖼 Save picture']],
     'Devotees share this picture with the text below it from the Bank tab.');
   $('.picwrap', $('#dlgForm')).insertAdjacentHTML('afterend', `<pre class="sharetext">${esc(bankText(s))}</pre>`);
+}
+
+// ---------------- Photos: festival galleries (photos/<festival>/) and About Me (media/) ----------------
+// The photos are saved straight into this repository in ONE save per batch (needs a key with
+// "Contents: Read and write"). Festival photos are then resized, thumbnailed and published by the
+// "Update photos" form; About Me photos are put on the page in all 4 languages by Content: Save.
+
+const PHOTO_SIDE = 1600, PHOTO_Q = 0.88, PHOTOS_PER_BATCH = 30, PHOTO_IN_MAX = 40e6;
+const RAW_MAIN = () => `https://raw.githubusercontent.com/${OWNER}/${REPO}/main/`;
+const ABOUT = 'nanna_bagge';
+const P = { picked: [] };
+
+/** Makes a photo at most 1600 px on its long side (never cropped, turned the right way up) → JPEG base64. */
+async function resizePhoto(file) {
+  if (file.size > PHOTO_IN_MAX) throw new Error(`${file.name} is too big (${(file.size / 1e6).toFixed(0)} MB).`);
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch { throw new Error(`${file.name} is not a photo this device can open (use JPG, PNG or WebP).`); }
+  const k = Math.min(1, PHOTO_SIDE / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const url = c.toDataURL('image/jpeg', PHOTO_Q);
+  return { name: file.name, url, b64: url.slice(url.indexOf(',') + 1), w: c.width, h: c.height };
+}
+
+const photoSlug = s => String(s).toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'photo';
+
+/** One commit on main: files = [{path, b64}] to add, [{path, del: true}] to delete. Retries if main moved. */
+async function commitFiles(files, message) {
+  const j = async (r, what) => {
+    if (r.status === 403 || r.status === 404) throw new Error(`Your access key can't save photos yet (${what}). Make a new key with “Contents: Read and write” in Settings, then try again.`);
+    if (!r.ok) throw new Error(`GitHub refused (${what}, HTTP ${r.status}): ${(await r.text()).slice(0, 160)}`);
+    return r.json();
+  };
+  const blobs = [];
+  for (const f of files) {
+    if (f.del) { blobs.push({ path: f.path, mode: '100644', type: 'blob', sha: null }); continue; }
+    const b = await j(await gh('/git/blobs', { method: 'POST', body: JSON.stringify({ content: f.b64, encoding: 'base64' }) }), 'saving a photo');
+    blobs.push({ path: f.path, mode: '100644', type: 'blob', sha: b.sha });
+    f.onDone?.();
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const ref = await j(await gh('/git/ref/heads/main'), 'reading main');
+    const head = await j(await gh(`/git/commits/${ref.object.sha}`), 'reading main');
+    const tree = await j(await gh('/git/trees', { method: 'POST', body: JSON.stringify({ base_tree: head.tree.sha, tree: blobs }) }), 'preparing the save');
+    const commit = await j(await gh('/git/commits', { method: 'POST', body: JSON.stringify({ message, tree: tree.sha, parents: [ref.object.sha] }) }), 'saving');
+    const r = await gh('/git/refs/heads/main', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: false }) });
+    if (r.ok) return commit.sha;
+    if (r.status !== 422 && r.status !== 409) await j(r, 'saving');
+    await new Promise(res => setTimeout(res, 1500 + attempt * 2000));   // someone else saved first
+  }
+  throw new Error('Could not save: the repository kept changing. Please try again.');
+}
+
+async function drawPhotos(force) {
+  const host = $('#photos .ccontent');
+  const [fest, idxText, content] = await Promise.all([cload('utsava.json', force), readText('index.json'), cload('content.json', force)]);
+  const idx = idxText ? JSON.parse(idxText).festivals || {} : {};
+  const about = (content.pages?.[ABOUT]?.blocks || []).map((b, i) => ({ ...b, i })).filter(b => b.type === 'image');
+  const img = p => (p.startsWith('media/') ? `${RAW_MAIN()}${root()}content/${p}` : 'logo.png');
+  host.innerHTML = `<div class="card"><div class="body"><h4>👤 ನನ್ನ ಬಗ್ಗೆ · About Me${testTag()}</h4>
+      <div class="meta"><span>The first photo is the round photo. Others show on the page below it, in all 4 languages.</span></div>
+      <div class="pgrid">${about.map((b, k) => `<figure><img src="${esc(img(b.image))}" alt="">
+        <figcaption>${k === 0 ? 'Round photo' : `Photo ${k + 1}`}${b.image === 'me' ? ' (built into the app)' : ''}</figcaption>
+        ${k ? `<button class="danger" data-adel="${b.i}">🗑 Delete</button>` : ''}</figure>`).join('')}</div></div>
+      <div class="actions"><button class="primary" id="aboutCover">📷 Change round photo</button><button id="aboutAdd">＋ Add photos</button></div></div>`
+    + fest.festivals.filter(f => !f.archived).map(f => {
+      const list = idx[f.id] || [];
+      return `<div class="card"><div class="body"><h4>🎉 ${esc(f.name?.kn)} <span class="soft">· ${list.length} photos</span></h4>
+        <div class="meta"><span>Shown in the app's ${esc(f.name?.en)} gallery (live and test share the gallery).</span></div>
+        <div class="pgrid">${list.slice(-12).reverse().map(p => `<figure><img loading="lazy" src="${RAW_MAIN()}thumbs/${esc(f.id)}/${esc(p.name)}" alt="">
+          <figcaption>${esc(p.name)}</figcaption><button class="danger" data-fdel="${esc(f.id)}/${esc(p.name)}">🗑 Delete</button></figure>`).join('')}
+          ${list.length > 12 ? `<p class="soft">…and ${list.length - 12} older photos.</p>` : ''}</div></div>
+        <div class="actions"><button class="primary" data-fadd="${esc(f.id)}">＋ Add photos</button></div></div>`;
+    }).join('');
+  $('#aboutCover').onclick = () => photoForm({ kind: 'about', op: 'cover', title: 'Change the round photo', multi: false });
+  $('#aboutAdd').onclick = () => photoForm({ kind: 'about', op: 'add', title: 'Add photos to About Me', multi: true });
+  $$('[data-fadd]', host).forEach(b => { b.onclick = () => photoForm({ kind: 'fest', id: b.dataset.fadd, title: `Add photos: ${fest.festivals.find(f => f.id === b.dataset.fadd)?.name?.kn}`, multi: true }); });
+  $$('[data-fdel]', host).forEach(b => { b.onclick = () => guard(async () => {
+    if (!confirm(`Delete this photo from the app's gallery?\n${b.dataset.fdel}\n\nYou can't undo this here.`)) return;
+    const [id, name] = b.dataset.fdel.split('/');
+    await commitFiles([{ path: `photos/${id}/${name}`, del: true }], `Photos: delete ${id}/${name}`);
+    toast('Deleted. The app gallery updates in about 5 minutes.');
+    setTimeout(() => contentShow('photos', true), 1500);
+  }); });
+  $$('[data-adel]', host).forEach(b => { b.onclick = () => guard(async () => {
+    if (!liveOk('Delete this photo from About Me in the LIVE app?') || !confirm('Delete this photo from About Me? You can’t undo this here.')) return;
+    await csave('page-images', { images: JSON.stringify({ page: ABOUT, op: 'remove', index: Number(b.dataset.adel) }) }, 'About Me: delete a photo');
+  }); });
+}
+
+function photoForm(o) {
+  P.picked = [];
+  const f = dialog(`<h2>${esc(o.title)}${o.kind === 'about' ? testTag() : ''}</h2>
+    <label class="drop">⬆ <b>Choose ${o.multi ? 'photos (one or many)' : 'a photo'}</b>
+      <span class="hint">From this computer, or the phone's gallery or camera · JPG, PNG or WebP · at most ${PHOTOS_PER_BATCH} at a time</span>
+      <input type="file" name="files" accept="image/*" ${o.multi ? 'multiple' : ''} hidden></label>
+    <div class="pgrid" id="pick"></div>
+    <p class="hint">Photos are never cropped: they are only made smaller (at most ${PHOTO_SIDE} px) so the app stays fast.</p>
+    <div class="prog" hidden><div></div></div><p class="hint" id="pmsg"></p>`,
+  () => {
+    if (!P.picked.length) return 'Choose at least one photo.';
+    guard(() => uploadPhotos(o, f));
+    return '';
+  });
+  $('#saveBtn', f).textContent = '⬆ Upload';
+  const draw = () => {
+    $('#pick', f).innerHTML = P.picked.map((p, i) => `<figure><img src="${p.url}" alt=""><figcaption>${i + 1}. ${esc(p.name)}</figcaption>
+      <button type="button" data-rm="${i}">✕ Remove</button></figure>`).join('');
+    $$('[data-rm]', f).forEach(b => { b.onclick = () => { P.picked.splice(Number(b.dataset.rm), 1); draw(); }; });
+    $('#saveBtn', f).textContent = P.picked.length ? `⬆ Upload ${P.picked.length} photo${P.picked.length > 1 ? 's' : ''}` : '⬆ Upload';
+  };
+  f.elements.files.onchange = async ev => {
+    const files = [...ev.target.files];
+    ev.target.value = '';
+    const bad = [];
+    for (const file of files) {
+      if (P.picked.length >= (o.multi ? PHOTOS_PER_BATCH : 1)) { if (!o.multi) P.picked = []; else { bad.push(`only ${PHOTOS_PER_BATCH} at a time`); break; } }
+      try { P.picked.push(await resizePhoto(file)); } catch (e) { bad.push(e.message); }
+      draw();
+    }
+    $('.err', f).textContent = bad.join(' ');
+  };
+}
+
+async function uploadPhotos(o, f) {
+  if (o.kind === 'about' && !liveOk('Change the About Me photos in the LIVE app?')) return;
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
+  const n = P.picked.length;
+  let done = 0;
+  const bar = $('.prog', f), msg = $('#pmsg', f);
+  bar.hidden = false; $('#saveBtn', f).disabled = true;
+  const files = P.picked.map((p, i) => ({
+    path: o.kind === 'fest' ? `photos/${o.id}/${o.id}-${stamp}-${String(i + 1).padStart(2, '0')}-${photoSlug(p.name)}.jpg`
+      : `${root()}content/media/about-${stamp}-${String(i + 1).padStart(2, '0')}.jpg`,
+    b64: p.b64,
+    onDone: () => { done++; bar.firstElementChild.style.width = `${Math.round(done / n * 90)}%`; msg.textContent = `Uploading ${done} of ${n}…`; },
+  }));
+  try {
+    await commitFiles(files, o.kind === 'fest' ? `Photos: ${n} added to ${o.id}` : `${S.target === 'test' ? '[test] ' : ''}About Me: ${n} photo${n > 1 ? 's' : ''} uploaded`);
+  } catch (e) {
+    $('#saveBtn', f).disabled = false; bar.hidden = true; msg.textContent = '';
+    $('.err', f).textContent = `${e.message} Nothing was saved.`;
+    return;
+  }
+  bar.firstElementChild.style.width = '100%';
+  $('#dlg').close();
+  if (o.kind === 'fest') {
+    toast(`${n} photo${n > 1 ? 's' : ''} saved. The app gallery updates in about 5 minutes (one “New photos” notification).`);
+    setTimeout(() => contentShow('photos', true), 1500);
+  } else {
+    const images = files.map(x => x.path.slice(`${root()}content/`.length));
+    await csave('page-images', { images: JSON.stringify({ page: ABOUT, op: o.op, images: o.op === 'cover' ? images.slice(0, 1) : images }) },
+      `About Me: ${o.op === 'cover' ? 'new round photo' : `${n} photo${n > 1 ? 's' : ''} added`}`);
+  }
 }
