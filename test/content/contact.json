@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "phone": "+91 99806 13267",
  "email": "gokakyaragallmathofficial@gmail.com",
  "maps": "https://maps.app.goo.gl/HgScWB8pUpKyV5EH8",
@@ -66,7 +66,7 @@
  ],
  "sevaWhatsapp": "+91 74111 53352",
  "website": {
-  "on": false,
+  "on": true,
   "url": "https://yaragallmath.org",
   "title": {
    "kn": "ಮಠದ ವೆಬ್‌ಸೈಟ್",
