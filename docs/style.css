@@ -220,3 +220,31 @@ button.busy{opacity:.6;pointer-events:none}
 .pgrid button{font-size:11px;padding:3px 6px}
 .drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #e8a04a;border-radius:12px;padding:16px;text-align:center;cursor:pointer;background:#fff8ef;color:#8a3d00}
 .prog{height:8px;border-radius:4px;background:#eee;overflow:hidden;margin-top:8px}.prog div{height:100%;width:0;background:#2e7d32;transition:width .3s}
+
+/* v1.0 📊 Usage */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.kpi b { display: block; font-size: 26px; }
+.kpi span { color: var(--soft); font-size: 13px; }
+.kpi.bad { border: 2px solid var(--bad); cursor: pointer; }
+.kpi.bad b { color: var(--bad); }
+.kpi .up, .kpi .down { font-size: 12px; margin-top: 4px; color: var(--ok); }
+.kpi .down { color: var(--bad); }
+.ubar { display: grid; grid-template-columns: minmax(90px, 32%) 1fr 48px; gap: 8px; align-items: center; margin: 5px 0; font-size: 14px; }
+.ubar:not(.wide) { grid-template-columns: 70px 1fr 40px; }
+.ubar i { display: block; height: 9px; border-radius: 5px; background: #F5F0EA; }
+.ubar i b { display: block; height: 100%; border-radius: 5px; background: #E8A552; min-width: 4px; }
+.ubar em { font-style: normal; font-weight: 600; text-align: right; }
+.ugrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin: 10px 0; }
+.ugrid .card, #usage .card { margin-bottom: 10px; }
+.cols-chart { display: flex; align-items: flex-end; gap: 6px; height: 110px; }
+.cols-chart > div { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.cols-chart i { display: block; width: 100%; background: #C4622D; border-radius: 3px 3px 0 0; min-height: 2px; }
+.cols-chart span { font-size: 11px; color: var(--soft); margin-top: 3px; }
+.srow2 { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.srow2:last-child { border-bottom: 0; }
+.srow2 em { font-style: normal; color: var(--soft); font-size: 12px; }
+.card.crashes { border-left: 4px solid var(--bad); }
+.crow { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.crow .n { color: var(--bad); }
+.crow .actions { display: flex; gap: 6px; }

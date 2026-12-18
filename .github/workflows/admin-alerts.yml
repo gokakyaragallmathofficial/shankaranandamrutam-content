@@ -1,5 +1,6 @@
 # Runs by itself every 5 minutes (GitHub may start it a few minutes late).
-# Pushes each new receipt request, prayer and annadana request once to the Admin App.
+# Pushes each new receipt request, prayer and annadana request once to the Admin App,
+# adds up the devotee app's usage counts and crash notes (tools/usage.py) and alerts each new crash kind once.
 name: "Admin alerts"
 run-name: "Admin alerts${{ inputs.request_id && format(' · {0}', inputs.request_id) || '' }}"
 
@@ -41,3 +42,9 @@ jobs:
           TARGET: ${{ matrix.target }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: python tools/admin_alerts.py check
+      - name: "Usage counts and crash notes (${{ matrix.target }})"
+        if: always()
+        env:
+          TARGET: ${{ matrix.target }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/usage.py rollup

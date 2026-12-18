@@ -17,8 +17,8 @@ const DEFAULT_CONFIG = {
   authDomain: 'shankaranandamrutam-a5a9f.firebaseapp.com',
   projectId: 'shankaranandamrutam-a5a9f',
 };
-const PRIVATE_PAGES = ['prayers', 'sevapay', 'annadana'];
-const P = { user: null, tab: { prayers: 'new', sevapay: 'pending', annadana: 'requests' }, data: {} };
+const PRIVATE_PAGES = ['prayers', 'sevapay', 'annadana', 'usage'];
+const P = { user: null, tab: { prayers: 'new', sevapay: 'pending', annadana: 'requests', usage: '7' }, data: {} };
 
 let app, auth, db;
 function fb() {
@@ -83,6 +83,7 @@ async function privShow(page, force) {
     if (page === 'prayers') await drawPrayers();
     if (page === 'sevapay') await drawSevaPay();
     if (page === 'annadana') await drawAnnadana(force);
+    if (page === 'usage') await drawUsage(force);
   } catch (e) {
     if (e instanceof KeyProblem) throw e;
     host(page).innerHTML = `<div class="banner bad">${esc(friendly(e))}</div>`;
@@ -354,6 +355,139 @@ async function saveAnnaSettings(pub, f) {
   if (JSON.stringify(d) === JSON.stringify(pub)) { alert('Nothing has changed.'); return; }
   await saveFile('annadana.json', d, 'Annadana settings', 'Save the annadana amount and blocked days to the app?');
 }
+
+// ---------------- 📊 Usage (v1.0) ----------------
+// The devotee app sends one small total a day (only when "share usage" is on; no names, numbers or device
+// ids). A job every 5 minutes adds them into stats/<ch>_<day> and groups crashes into crash_sigs/<ch>_<sig>.
+
+const PAGE_NAME = {
+  home: '🏠 Home', kavya_lahari: '📖 Kavya Lahari', kavyalahari: '📖 Kavya Lahari', kavya_sudha: '📖 Kavya Sudha',
+  kavyasudha: '📖 Kavya Sudha', kavyamruta: '📖 Kavyamruta', guru_charitamruta: '📖 Guru Charitamruta',
+  parampare: '📖 Parampare hadugalu', stuti: '📖 Stuti', panchang: '🗓 Panchang', japa: '📿 Japa mala',
+  japamala: '📿 Japa mala', notices: '🔔 Notices', feed: '🔔 Notices', seva: '🙏 Seva booking', sevas: '🙏 Seva booking',
+  prayer: '🙏 Prayer', prayers: '🙏 Prayer', annadana: '🍚 Annadana', utsava: '🎉 Utsava', patrike: '📰 Patrike',
+  sankalpa: '✅ Parayana sankalpa', contact: '📞 Contact', about: 'ℹ️ About', nanna_bagge: 'ℹ️ About me',
+  settings: '⚙️ Settings', search: '🔍 Search', favourites: '⭐ Favourites', favorites: '⭐ Favourites',
+  videos: '▶️ Videos', story: '📖 Charitre', charitre: '📖 Charitre', blessings: '✨ Blessings', blessing: '✨ Blessings',
+  announcement: '📢 Announcement', seva_booking: '🙏 Seva booking', seva_pay: '💳 Seva payment', vamshavali: '🌳 Vamshavali',
+  audio: '🎧 Audio', family: '👪 Family', songs: '🎵 Songs',
+};
+const pageName = k => PAGE_NAME[k] || k.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+const BOOK_OF = { KavyaLahari: 'KavyaLahari.json', KavyaSudha: 'KavyaSudha.json', Kavyamruta: 'Kavyamruta.json',
+  GuruCharitamruta: 'GuruCharitamruta.json', ParampareHadugalu: 'ParampareHadugalu.json', Stuti: 'Stuti.json' };
+const istDay = (back = 0) => new Date(Date.now() + 5.5 * 3600e3 - back * 864e5).toISOString().slice(0, 10);
+const fmt = n => Number(n || 0).toLocaleString('en-IN');
+const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
+const SEEN_KEY = () => `dash.crashSeen.${ch()}`;
+
+/** Totals of the stats documents of days [from, to]. */
+function sumStats(rows, from, to) {
+  const t = { phones: 0, opens: 0, notifOpen: 0, crashes: 0, pages: {}, songs: {}, langs: {}, vers: {}, days: {} };
+  for (const r of rows) {
+    if (!r.day || r.day < from || r.day > to) continue;
+    for (const k of ['phones', 'opens', 'notifOpen', 'crashes']) t[k] += Number(r[k] || 0);
+    for (const k of ['pages', 'songs', 'langs', 'vers'])
+      for (const [kk, v] of Object.entries(r[k] || {})) t[k][kk] = (t[k][kk] || 0) + Number(v || 0);
+    t.days[r.day] = Number(r.phones || 0);
+  }
+  return t;
+}
+const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n);
+const trend = (now, before) => (!before ? '' : now >= before
+  ? `<div class="up">▲ ${pct(now - before, before)}% vs the days before</div>`
+  : `<div class="down">▼ ${pct(before - now, before)}% vs the days before</div>`);
+
+async function songTitle(key) {
+  // "KavyaLahari_json#12" (dots become _ in Firestore) → the song's title
+  const [book, id] = key.replace(/_json#/, '.json#').split('.json#');
+  const file = BOOK_OF[book] || `${book}.json`;
+  try {
+    const list = await cload(file);
+    const s = (Array.isArray(list) ? list : []).find(x => String(x.id) === id);
+    if (s) return `${s.songTitle || s.songTitleEng}`;
+  } catch { /* book not found */ }
+  return `${book} #${id}`;
+}
+
+async function drawUsage(force) {
+  const [stats, sigs] = await Promise.all([load('stats'), load('crash_sigs')]);
+  P.data.usage = { stats, sigs };
+  const span = P.tab.usage === '1' ? 1 : P.tab.usage === '30' ? 30 : 7;
+  const to = istDay(1), from = istDay(span), pto = istDay(span + 1), pfrom = istDay(2 * span);
+  const t = sumStats(stats, from, to), prev = sumStats(stats, pfrom, pto);
+  const avg = Math.round(t.phones / span), pavg = Math.round(prev.phones / span);
+  const openSigs = sigs.filter(x => !x.fixed && String(x.last || '').slice(0, 10) >= from)
+    .sort((a, b) => Number(b.count || 0) - Number(a.count || 0));
+  const crashCount = openSigs.reduce((a, x) => a + Number(x.count || 0), 0) || t.crashes;
+  const crashPhones = new Set(openSigs.flatMap(x => x.models || [])).size;
+  const crashFree = t.opens ? Math.max(0, 100 - (100 * crashCount) / t.opens).toFixed(1) : '100';
+  const pages = top(t.pages, 24), pmax = pages[0]?.[1] || 1;
+  const songs = await Promise.all(top(t.songs, 5).map(async ([k, n]) => [await songTitle(k), n]));
+  const days = []; for (let i = Math.min(span, 14); i >= 1; i--) days.push(istDay(i));
+  const dmax = Math.max(1, ...days.map(d => t.days[d] || 0));
+  const langTotal = Object.values(t.langs).reduce((a, b) => a + b, 0), verTotal = Object.values(t.vers).reduce((a, b) => a + b, 0);
+  const share = (m, total, names) => top(m, 6).map(([k, n]) => `<div class="ubar"><span>${esc(names?.[k] || k)}</span>
+      <i><b style="width:${pct(n, total)}%"></b></i><em>${pct(n, total)}%</em></div>`).join('') || '<div class="hint">No numbers yet.</div>';
+  const nothing = !Object.keys(t.days).length;
+  host('usage').innerHTML = userLine()
+    + `<h3 style="margin:8px 0">📊 Usage · ${S.target === 'test' ? 'Test app' : 'Live app'}</h3>
+       <div><div class="tabs">${[['1', 'Yesterday'], ['7', '7 days'], ['30', '30 days']].map(([k, n]) =>
+         `<button data-tab="${k}" class="${P.tab.usage === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>`
+    + (nothing ? `<div class="banner">No numbers for these days yet. Phones send one total a day, so yesterday's numbers come in today.</div>` : '')
+    + `<div class="kpis">
+        <div class="kpi"><b>${fmt(avg)}</b><span>Phones a day that opened the app${span > 1 ? ' (average)' : ''}</span>${trend(avg, pavg)}</div>
+        <div class="kpi"><b>${fmt(t.opens)}</b><span>Page opens</span>${trend(t.opens, prev.opens)}</div>
+        <div class="kpi"><b>${pct(t.notifOpen, t.phones)}%</b><span>Opened the panchang notification</span></div>
+        <div class="kpi${crashCount ? ' bad' : ''}" data-go-crash><b>${fmt(crashCount)}</b><span>Crashes${crashPhones ? ` · ${crashPhones} phone model${crashPhones > 1 ? 's' : ''}` : ''}</span>
+          <div class="${crashCount ? 'down' : 'up'}">${crashFree}% crash-free</div></div></div>`
+    + `<div class="card"><div class="body"><h4>Most-opened pages</h4>
+        ${pages.map(([k, n], i) => `<div class="ubar wide${i >= 6 ? ' more' : ''}"${i >= 6 ? ' hidden' : ''}><span>${esc(pageName(k))}</span><i><b style="width:${pct(n, pmax)}%"></b></i><em>${fmt(n)}</em></div>`).join('') || '<div class="hint">No numbers yet.</div>'}
+        ${pages.length > 6 ? `<a href="#" data-allpages>Show all ${pages.length} pages ›</a>` : ''}</div></div>`
+    + `<div class="ugrid">
+        <div class="card"><div class="body"><h4>Phones per day</h4><div class="cols-chart">${days.map(d => `<div title="${d}: ${t.days[d] || 0}">
+          <i style="height:${Math.round((100 * (t.days[d] || 0)) / dmax)}%"></i><span>${span > 7 ? d.slice(8) : new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short' })}</span></div>`).join('')}</div></div></div>
+        <div class="card"><div class="body"><h4>Most-read songs</h4>${songs.map(([n, c]) => `<div class="srow2"><span>${esc(n)}</span><em>${fmt(c)}</em></div>`).join('') || '<div class="hint">No numbers yet.</div>'}</div></div>
+        <div class="card"><div class="body"><h4>Language</h4>${share(t.langs, langTotal, LANG_NAME)}</div></div>
+        <div class="card"><div class="body"><h4>App version</h4>${share(t.vers, verTotal)}</div></div></div>`
+    + `<div class="card crashes" id="crashCard"><div class="body"><h4>🐞 Crashes${span === 1 ? ' yesterday' : ` in the last ${span} days`}</h4>
+        ${openSigs.map(x => `<div class="crow" data-sig="${esc(x.sig || x.id)}"><div><b class="n">${fmt(x.count)}×</b> ${esc(pageName(String(x.page || '?')))} · ${esc(String(x.error || '').slice(0, 90))}
+          <div class="hint">v${esc(x.ver || '?')} · Android ${esc(x.android || '?')} · ${esc((x.models || []).join(', '))} · last ${esc(when(x.last))}</div></div>
+          <div class="actions"><button data-copy>Copy for developer</button><button data-fixed>✓ Mark fixed</button></div></div>`).join('')
+          || '<div class="hint">No crashes. 🙏</div>'}
+        <a href="https://console.firebase.google.com/project/${esc(DEFAULT_CONFIG.projectId)}/crashlytics" target="_blank" rel="noopener">Open full crash details (Firebase Crashlytics) ↗</a></div></div>`
+    + `<p class="hint">Counts only: no names, phone numbers, seva details or typed text. Phones that switched sharing off are not counted.
+       Updated once a day. The Test / Live switch at the top keeps test phones separate.</p>`;
+  wireUser('usage'); wireTabs('usage');
+  const h = host('usage');
+  const all = $('[data-allpages]', h);
+  if (all) all.onclick = e => { e.preventDefault(); $$('.ubar.more', h).forEach(x => { x.hidden = false; }); all.remove(); };
+  $('[data-go-crash]', h).onclick = () => $('#crashCard').scrollIntoView({ behavior: 'smooth' });
+  $$('.crow', h).forEach(row => {
+    const x = openSigs.find(y => (y.sig || y.id) === row.dataset.sig);
+    $('[data-copy]', row).onclick = () => guard(async () => {
+      const text = `Crash in the devotee app (${ch()})\nPage: ${x.page}\nError: ${x.error}\nVersion: ${x.ver} · Android ${x.android}\n`
+        + `Phones: ${(x.models || []).join(', ')}\nTimes: ${x.count} · first ${x.first} · last ${x.last}\nSignature: ${x.sig || x.id}`;
+      try { await navigator.clipboard.writeText(text); } catch { prompt('Copy this:', text); return; }
+      alert('Copied. Paste it to the developer.');
+    });
+    $('[data-fixed]', row).onclick = () => guard(async () => {
+      if (!confirm('Mark this crash as fixed? If it happens again on a phone, you get a new alert.')) return;
+      await updateDoc(doc(db, 'crash_sigs', x.id), { fixed: true, fixedAt: serverTimestamp() });
+      privShow('usage');
+    });
+  });
+  localStorage.setItem(SEEN_KEY(), new Date().toISOString());   // the red number on Home starts again from now
+}
+
+/** How many crash kinds came (or came back) since the admin last opened 📊 Usage on this device. */
+async function newCrashes() {
+  fb();
+  if (!P.user) return 0;
+  const seen = localStorage.getItem(SEEN_KEY()) || '';
+  const sigs = await load('crash_sigs');
+  return sigs.filter(x => !x.fixed && (!seen || Date.parse(x.last || 0) > Date.parse(seen))).length;
+}
+window.newCrashes = newCrashes;
 
 // ---------------- wiring into the dashboard ----------------
 
