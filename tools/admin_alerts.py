@@ -17,7 +17,9 @@ WATCH = (
     ('seva_payments', 'pending', ('name', 'seva', 'sevaName', 'amount', 'upiRef')),
     ('prayers', 'new', ('text',)),
     ('annadana', 'new', ('name', 'date')),
+    ('annadana', 'cancelled', ('date',)),          # 1.0: the devotee deleted a booked day ("Delete my entries")
 )
+KIND = {('annadana', 'cancelled'): 'annacancel'}
 
 
 def push(topic, data):
@@ -38,9 +40,10 @@ def check():
         for doc_path, d in query(col, {'ch': ch, 'status': status}):
             doc_id = doc_path.split('/')[-1]
             # One marker per request: it is pushed only once, however often this runs.
-            if not create_marker(f'adminAlerts/{col}_{doc_id}'):
+            mark = f'adminAlerts/{col}_{doc_id}' + ('' if status != 'cancelled' else '_cancelled')
+            if not create_marker(mark):
                 continue
-            data = {'kind': col, 'id': doc_id, 'ch': ch, **{k: d[k] for k in fields if d.get(k) not in (None, '')}}
+            data = {'kind': KIND.get((col, status), col), 'id': doc_id, 'ch': ch, **{k: d[k] for k in fields if d.get(k) not in (None, '')}}
             if not first and push(f'admin_{ch}', data):
                 sent += 1
     say(f'{sent} new alert(s) pushed to the Admin App ({ch}).')

@@ -227,7 +227,7 @@ async function drawSevaPay() {
     + `<div class="row"><span class="soft" style="flex:1">Check each UPI reference in the bank app, then tap Received or Not found. Only that devotee is told.</span><button data-csv>⬇ CSV</button></div>`
     + `<div class="list">${rows.map(x => { const nw = fix.newer[x.id], od = fix.older[x.id]; return `<div class="card${od ? ' older' : ''}" data-id="${esc(x.id)}"><div class="body">
         <h4>${esc(x.sevaName || x.seva)} · ₹${esc(x.amount)} ${nw ? '<span class="tagc">🔁 UTR corrected</span>' : ''}${od ? '<span class="tago">older</span>' : ''}</h4>
-        <div class="meta"><span>${esc(x.name)}</span><span>UPI ref <b>${od ? `<s>${esc(x.upiRef)}</s>` : esc(x.upiRef)}</b></span><span>${esc(when(x.t))}</span>
+        <div class="meta"><span>${x.name ? esc(x.name) : '<i>Name removed for privacy</i>'}</span>${x.upiRef ? `<span>UPI ref <b>${od ? `<s>${esc(x.upiRef)}</s>` : esc(x.upiRef)}</b></span>` : ''}<span>${esc(when(x.t))}</span>
           <span>${LANG_NAME[x.lang] || ''}</span>${x.receipt ? `<span>🧾 ${esc(x.receipt)}</span>` : ''}${told(x)}</div>
         ${nw ? `<div class="hint">Replaces ${esc(nw.upiRef)} sent at ${esc(when(nw.t))}</div>` : ''}
         ${od ? `<div class="hint">The same devotee sent a newer UPI number (${esc(od.upiRef)}) for this seva. Check the newer one first; this one will most likely be “Not found”.</div>` : ''}</div>
@@ -270,6 +270,7 @@ async function drawAnnadana(force) {
     return '<span class="badge" style="background:#9E9E9E">waiting for payment</span>';
   };
   const reqs = all.filter(x => x.status === 'new'), booked = all.filter(x => x.status === 'approved').sort((a, b) => a.date.localeCompare(b.date));
+  const cancelled = all.filter(x => x.status === 'cancelled').sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const t = P.tab.annadana;
   let body = '';
   if (t === 'requests') {
@@ -281,7 +282,12 @@ async function drawAnnadana(force) {
       <div class="actions"><button class="primary" data-ok>✓ Approve</button><button class="danger" data-no>✗ Decline</button>
         <a href="tel:${esc(String(x.phone).replace(/[^+\d]/g, ''))}"><button type="button">📞 Call</button></a></div></div>`).join('') || '<div class="empty">No new requests.</div>';
   } else if (t === 'booked') {
-    body = booked.map(x => {
+    // 1.0: a devotee who deleted their details ("Delete my entries") cancels a booked day
+    body = cancelled.map(x => `<div class="card" data-id="${esc(x.id)}"><div class="body"><h4>${esc(day(x.date))}
+        <span class="badge" style="background:var(--bad)">cancelled by the devotee</span></h4>
+        <div class="meta">The devotee deleted their details from the app. Free this day so others can book it.</div></div>
+        <div class="actions"><button class="primary" data-free>Free this day</button></div></div>`).join('')
+      + booked.map(x => {
       const p = (pub.booked || []).find(b => b.date === x.date) || {};
       return `<div class="card" data-id="${esc(x.id)}"><div class="body"><h4>${esc(day(x.date))} ${paid(x.id)}</h4>
         <div class="meta"><span>${esc(x.name)}</span><span>📞 ${esc(x.phone)}</span>${x.forWhom ? `<span>${esc(x.forWhom)}</span>` : ''}${told(x)}</div>
@@ -296,13 +302,14 @@ async function drawAnnadana(force) {
       <label class="check" style="flex-direction:row;display:flex;gap:6px"><input type="checkbox" name="showFeed" ${pub.showFeed !== false ? 'checked' : ''}> On the day, show “🍚 Today's annadana” in the 🔔 list (only when the sponsor allowed their name)</label>
       <div class="row"><button class="primary" type="submit">Save</button></div></form></div></div>`;
   }
-  host('annadana').innerHTML = userLine() + tabs('annadana', [['requests', 'Requests', reqs.length], ['booked', 'Booked', booked.length], ['settings', 'Settings', '']]) + `<div class="list">${body}</div>`;
+  host('annadana').innerHTML = userLine() + tabs('annadana', [['requests', 'Requests', reqs.length], ['booked', 'Booked', booked.length + cancelled.length], ['settings', 'Settings', '']]) + `<div class="list">${body}</div>`;
   wireUser('annadana'); wireTabs('annadana');
   if (t === 'settings') $('#annaSet').onsubmit = ev => { ev.preventDefault(); guard(() => saveAnnaSettings(pub, ev.target)); };
   $$('.card[data-id]', host('annadana')).forEach(card => {
     const x = all.find(y => y.id === card.dataset.id);
     const b = s => $(s, card);
     if (b('[data-ok]')) b('[data-ok]').onclick = () => guard(() => approve(pub, x));
+    if (b('[data-free]')) b('[data-free]').onclick = () => guard(() => freeDay(x));
     if (b('[data-no]')) b('[data-no]').onclick = () => guard(async () => {
       if (!confirm(`Decline ${day(x.date)} for ${x.name}? Only this devotee is told.`)) return;
       await answer('annadana', x.id, { status: 'declined', answeredAt: serverTimestamp() }, 'anna', `decline ${x.date}`);
@@ -339,6 +346,18 @@ async function approve(pub, x) {
   await csave('file-set', { file: 'annadana.json', data: JSON.stringify(d) }, `Annadana: ${x.date} booked`);
   await startForm('anna', { id: x.id }, `approve ${x.date}`);
   privShow('annadana');
+}
+
+/** A cancelled booking: take the day out of the public calendar, then mark the request as done. */
+async function freeDay(x) {
+  if (!confirm(`Free ${day(x.date)}? The day turns free again in the app's annadana calendar.`)) return;
+  if (!(await cfresh('annadana.json'))) return;
+  const d = JSON.parse(JSON.stringify(C.cache['annadana.json']));
+  const before = (d.booked || []).length;
+  d.booked = (d.booked || []).filter(b => b.date !== x.date);
+  if (d.booked.length !== before) await csave('file-set', { file: 'annadana.json', data: JSON.stringify(d) }, `Annadana: ${x.date} freed (cancelled by the devotee)`);
+  await updateDoc(doc(db, 'annadana', x.id), { status: 'freed', answeredAt: serverTimestamp() });
+  privShow('annadana', true);
 }
 
 async function saveAnnaSettings(pub, f) {

@@ -1,0 +1,39 @@
+# Runs by itself once a day, at about 3 AM India time.
+# Deletes private data older than 12 months (prayers answered, past annadana days, payments not found),
+# makes receipts older than 12 months nameless (receipt number and amount stay), and warns the Admin App
+# if the app's public record ever passes 700 KB of its 1 MB limit. See tools/housekeeping.py.
+name: "Housekeeping"
+
+on:
+  schedule:
+    - cron: "30 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: housekeeping
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      max-parallel: 1
+      matrix:
+        target: [live, test]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Housekeeping (${{ matrix.target }})"
+        env:
+          TARGET: ${{ matrix.target }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/housekeeping.py run
