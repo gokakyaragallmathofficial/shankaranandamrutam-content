@@ -9,5 +9,8 @@
  "type": "event",
  "end_date": "2026-12-19",
  "keep_after": 1,
- "event_time": "23:55"
+ "event_time": "23:55",
+ "ended": "2026-12-19T09:51:56+05:30",
+ "edited": "2026-12-19T09:51:56+05:30",
+ "edited_by": "gokakyaragallmathofficial"
 }
