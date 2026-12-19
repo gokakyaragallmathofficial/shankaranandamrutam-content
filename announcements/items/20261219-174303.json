@@ -1,11 +1,13 @@
 {
  "id": "20261219-174303",
- "title": "Don't Uninstall the App",
- "message": "Hi All,\nKindly don't uninstall the app till Feb 28th.",
+ "title": "Don't Uninstall the App till Jan 28th",
+ "message": "Hi All,\nKindly don't uninstall the app till Jan 28th.",
  "image": "ann-20261219-174225.jpg",
  "sent": "2026-12-19",
  "sent_by": "gokakyaragallmathofficial",
  "type": "notice",
- "show_until": "2027-02-26",
- "date": ""
+ "show_until": "2027-01-28",
+ "date": "",
+ "edited": "2026-12-19T17:49:48+05:30",
+ "edited_by": "gokakyaragallmathofficial"
 }
