@@ -5,6 +5,7 @@
    GitHub form with ONLY the document id; that form tells the one phone that sent the request.
    Loaded as a module after content.js and app.js, and uses their helpers (S, $, esc, guard, startForm…). */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as fbSignOut }
   from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { collection, doc, getDoc, getDocs, getFirestore, query, runTransaction, serverTimestamp, updateDoc, where }
@@ -17,6 +18,9 @@ const DEFAULT_CONFIG = {
   authDomain: 'shankaranandamrutam-a5a9f.firebaseapp.com',
   projectId: 'shankaranandamrutam-a5a9f',
 };
+// App Check (website only): proves the reads come from this page, so Firestore can later refuse
+// scripts. Empty = off. Paste the reCAPTCHA v3 site key here once it is registered in Firebase App Check.
+const APPCHECK_SITE_KEY = '';
 const PRIVATE_PAGES = ['prayers', 'sevapay', 'annadana', 'usage'];
 const P = { user: null, tab: { prayers: 'new', sevapay: 'pending', annadana: 'requests', usage: '7' }, data: {} };
 
@@ -26,6 +30,11 @@ function fb() {
   let cfg = DEFAULT_CONFIG;
   try { const own = JSON.parse(localStorage.getItem('dash.fb') || 'null'); if (own && own.apiKey) cfg = own; } catch { /* default */ }
   app = initializeApp(cfg);
+  const acKey = localStorage.getItem('dash.appcheck') || APPCHECK_SITE_KEY;
+  if (acKey && typeof initializeAppCheck === 'function') {   // the Admin App build has no App Check import
+    try { initializeAppCheck(app, { provider: new ReCaptchaV3Provider(acKey), isTokenAutoRefreshEnabled: true }); }
+    catch (e) { console.warn('App Check not started:', e); }
+  }
   auth = getAuth(app);
   db = getFirestore(app);
   onAuthStateChanged(auth, u => { P.user = u; if (PRIVATE_PAGES.includes(S.page)) privShow(S.page, true); });
