@@ -250,7 +250,8 @@ class ContentForms(unittest.TestCase):
 
     def test_features_switches(self):
         f = self.book('features.json')
-        self.assertFalse(any(v for k, v in f.items() if k != 'version'))   # all start Off
+        # The Math switches these in the dashboard, so only their kind is fixed (they started Off).
+        self.assertTrue(all(isinstance(v, bool) for k, v in f.items() if k != 'version'))
         bad = dict(f, prayers='yes')
         self.assertNotEqual(self.run_op('file-set', FILE='features.json', DATA=json.dumps(bad)).returncode, 0)
         bad = dict(f, volunteers=True)
@@ -260,7 +261,7 @@ class ContentForms(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         d, m = self.published()
         pub = json.load(open(os.path.join(d, 'test', m['rev'], 'features.json'), encoding='utf-8'))
-        self.assertTrue(pub['family'] and pub['sharePicture'] and not pub['prayers'])
+        self.assertTrue(pub['family'] and pub['sharePicture'] and pub['prayers'] == f['prayers'])
 
     def test_blessings_rules(self):
         b = self.book('blessings.json')
