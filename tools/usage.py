@@ -27,6 +27,7 @@ SIG_RE = re.compile(r'^[0-9a-f]{8,40}$')
 DAY_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 LANGS = ('kn', 'mr', 'hi', 'en')
 MAX_PAGES, MAX_SONGS, MAX_COUNT = 60, 200, 5000
+MAX_ALERTS = 3                 # crash alerts a run; past that, one "and N more" alert (no flood)
 
 
 def _n(x):
@@ -127,6 +128,11 @@ def merge_sig(old, new):
     return out, back
 
 
+def alert_plan(new_kinds, cap=MAX_ALERTS):
+    """The crash kinds to alert one by one (at most cap) and how many more get a single summary alert."""
+    return new_kinds[:cap], max(0, len(new_kinds) - cap)
+
+
 # ---------- Firestore ----------
 
 def _docs(collection, ch):
@@ -188,6 +194,7 @@ def rollup():
         if len(docs) < 300 or not done:
             break
     from admin_alerts import push
+    new_kinds = []
     for _ in range(20):
         docs = _docs('crash_notes', ch)
         if not docs:
@@ -202,15 +209,22 @@ def rollup():
             doc, alert = merge_sig(_get(f'crash_sigs/{ch}_{sig}'), info)
             doc = dict(doc, ch=ch, sig=sig)
             _put(f'crash_sigs/{ch}_{sig}', doc)
-            if alert and push(f'admin_{ch}', {'kind': 'crash', 'id': sig, 'ch': ch, 'page': doc.get('page', ''),
-                                              'error': doc.get('error', '')[:120], 'ver': doc.get('ver', '')}):
-                alerts += 1
+            if alert:
+                new_kinds.append((sig, doc))
         for day, n in per_day.items():
             _put(f'stats/{ch}_{day}', dict(merge_stats(_get(f'stats/{ch}_{day}'), {'crashes': n}), ch=ch, day=day))
         for path, _ in docs:
             _delete(path)
         if len(docs) < 300:
             break
+    one_by_one, more = alert_plan(new_kinds)
+    for sig, doc in one_by_one:
+        if push(f'admin_{ch}', {'kind': 'crash', 'id': sig, 'ch': ch, 'page': doc.get('page', ''),
+                                'error': doc.get('error', '')[:120], 'ver': doc.get('ver', '')}):
+            alerts += 1
+    if more and push(f'admin_{ch}', {'kind': 'crash', 'id': f'more-{now().strftime("%Y%m%d%H%M")}', 'ch': ch,
+                                     'page': '📊 Usage', 'error': f'and {more} more new crash kinds: see 📊 Usage', 'ver': ''}):
+        alerts += 1
     say(f'{ch}: {used} daily counts added, {skipped} unreadable skipped, {crashes} crash notes, {alerts} new crash alert(s).')
     finish_ok(f'Usage {ch}: {used} counts, {crashes} crashes')
 

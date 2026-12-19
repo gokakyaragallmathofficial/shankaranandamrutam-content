@@ -96,5 +96,14 @@ class Crashes(unittest.TestCase):
         self.assertEqual([(t, d['kind']) for t, d in pushed], [('admin_test', 'crash')])
 
 
+
+class AlertCap(unittest.TestCase):
+    def test_at_most_three_then_one_summary(self):
+        kinds = [(f'{i:016x}', {}) for i in range(10)]
+        first, more = usage.alert_plan(kinds)
+        self.assertEqual((len(first), more), (3, 7))
+        self.assertEqual(usage.alert_plan(kinds[:2]), (kinds[:2], 0))
+        self.assertEqual(usage.alert_plan([]), ([], 0))
+
 if __name__ == '__main__':
     unittest.main()
