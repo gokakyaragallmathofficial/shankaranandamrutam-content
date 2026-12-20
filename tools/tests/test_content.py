@@ -290,6 +290,41 @@ class ContentForms(unittest.TestCase):
         r = self.run_op('file-set', FILE='annadana.json', DATA=json.dumps(good))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_darshan_timings(self):
+        x = self.book('darshan.json')
+        name = {'kn': 'ಬೆಳಿಗ್ಗೆ ದರ್ಶನ', 'mr': 'सकाळचे दर्शन', 'hi': 'सुबह का दर्शन', 'en': 'Morning darshan'}
+        def bad(change, why):
+            d = json.loads(json.dumps(x)); change(d)
+            r = self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d))
+            self.assertNotEqual(r.returncode, 0, why)
+        bad(lambda d: d['weekly']['mon'][0].update(open='5:30'), 'time format')
+        bad(lambda d: d['weekly']['tue'][0].update(close='05:00'), 'closes before it opens')
+        bad(lambda d: d['weekly']['wed'].append({'name': name, 'open': '12:00', 'close': '13:00'}), 'overlap')
+        bad(lambda d: d['weekly']['thu'][0]['name'].update(hi=''), 'name in 4 languages')
+        bad(lambda d: d['aarti'].append({'name': name, 'time': '25:00'}), 'aarti time')
+        bad(lambda d: d.update(special=[{'date': '2027-1-14', 'name': name, 'closed': True}]), 'date format')
+        bad(lambda d: d.update(special=[{'date': '2027-01-14', 'name': name, 'closed': False, 'sessions': []}]), 'no sessions')
+        bad(lambda d: d.update(closedToday={'date': '2027-01-14', 'message': dict(name, en='')}), 'closed message 4 languages')
+        bad(lambda d: d.update(phone='12ab'), 'phone')
+        bad(lambda d: d.update(mapUrl='http://evil.example/'), 'map link')
+        good = json.loads(json.dumps(x))
+        good['weekly']['sun'] = []
+        good['special'] = [{'date': '2027-01-14', 'name': name, 'closed': False,
+                            'sessions': [{'name': name, 'open': '05:00', 'close': '21:00'}]},
+                           {'date': '2027-03-03', 'name': name, 'closed': True}]
+        good['closedToday'] = {'date': '2027-01-20', 'message': name}
+        good['phone'] = '+91 99806 13267'
+        good['mapUrl'] = 'https://maps.app.goo.gl/abc123'
+        r = self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d, m = self.published()
+        pub = json.load(open(os.path.join(d, 'test', m['rev'], 'darshan.json'), encoding='utf-8'))
+        self.assertEqual(pub['special'][1]['closed'], True)
+        f = self.book('features.json')
+        self.assertIn('darshan', f)
+        self.assertNotEqual(self.run_op('file-set', FILE='features.json',
+                                        DATA=json.dumps({k: v for k, v in f.items() if k != 'darshan'})).returncode, 0)
+
     def test_contact_website_link(self):
         c = self.book('contact.json')
         title = {'kn': 'ಮಠದ ವೆಬ್‌ಸೈಟ್', 'mr': 'मठाची वेबसाइट', 'hi': 'मठ की वेबसाइट', 'en': 'Math website'}

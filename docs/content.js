@@ -5,7 +5,7 @@
    Loaded before app.js; everything here runs only after app.js has loaded. */
 'use strict';
 
-const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'photos', 'seva', 'contact', 'sankalpa', 'patrike', 'pages', 'features', 'blessings'];
+const CONTENT_PAGES = ['books', 'ntext', 'utsava', 'photos', 'seva', 'contact', 'sankalpa', 'patrike', 'pages', 'features', 'blessings', 'darshan'];
 const LANGS4 = [['kn', 'ಕನ್ನಡ'], ['mr', 'मराठी'], ['hi', 'हिन्दी'], ['en', 'English']];
 const BOOKS = [
   ['KavyaLahari.json', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
@@ -72,7 +72,7 @@ async function contentShow(page, force) {
   if (!force && host.dataset.loaded === S.target) return;
   host.innerHTML = '<div class="empty">Loading…</div>';
   try {
-    const draw = ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, photos: drawPhotos, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages, features: drawFeatures, blessings: drawBlessings })[page];
+    const draw = ({ books: drawBooks, ntext: drawNtext, utsava: drawUtsava, photos: drawPhotos, seva: drawSeva, contact: drawContact, sankalpa: drawSankalpa, patrike: drawPatrike, pages: drawPages, features: drawFeatures, blessings: drawBlessings, darshan: drawDarshan })[page];
     if (!draw) { if (window.privShow) await window.privShow(page, true); return; }   // v9.24 private tabs (private.js)
     await draw(force);
     host.dataset.loaded = S.target;
@@ -1176,6 +1176,7 @@ const FEATURE_LIST = [
   ['sharePicture', '🟢', 'Share as picture', 'WhatsApp picture on Nudimuttu and festival pages (the ▶ video icon stays either way)'],
   ['annadana', '🍚', 'Annadana days', 'Side menu “ಅನ್ನದಾನ ದಿನಗಳು”: calendar, booking form, today’s annadana in 🔔'],
   ['search', '🔍', 'Search', '🔍 in the Home top bar: songs, Nudimuttu, festivals and announcements'],
+  ['darshan', '🛕', 'Darshan timings', 'Side menu “ದರ್ಶನ ಸಮಯ”, the open/closed pill on Home, aarti reminders (set the times in 🛕 Darshan)'],
 ];
 
 async function drawFeatures(force) {
@@ -1201,6 +1202,210 @@ async function drawFeatures(force) {
     const d = read();
     const changes = FEATURE_LIST.filter(([k]) => !!d[k] !== !!f[k]).map(([k, , n]) => `${n}: ${d[k] ? 'On' : 'Off'}`);
     await saveFile('features.json', d, `Features: ${changes.join(', ')}`, `Change in the app for every devotee?\n\n${changes.join('\n')}`);
+  });
+}
+
+// ---------------- 🛕 Darshan timings (v1.0.1): weekly sessions, aarti, special days, closed today ----------------
+
+const DWEEK = [['mon', 'ಸೋಮವಾರ', 'Monday'], ['tue', 'ಮಂಗಳವಾರ', 'Tuesday'], ['wed', 'ಬುಧವಾರ', 'Wednesday'], ['thu', 'ಗುರುವಾರ', 'Thursday'],
+  ['fri', 'ಶುಕ್ರವಾರ', 'Friday'], ['sat', 'ಶನಿವಾರ', 'Saturday'], ['sun', 'ಭಾನುವಾರ', 'Sunday']];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+let dsSeq = 0;
+/** Timing edits never notify: only “Close today” does (else an edit on a closed day would notify again). */
+async function saveDarshan(x, label, ask) {
+  if (!liveOk(ask)) return;
+  if (!(await cfresh('darshan.json'))) { $('#dlg').close(); return; }
+  $('#dlg').close();
+  await csave('file-set', { file: 'darshan.json', data: JSON.stringify(x) }, label, false);
+}
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const sessText = list => (list || []).length ? list.map(x => `${x.open}–${x.close}`).join(' · ') : 'No darshan';
+
+function sessionsProblem(where, list) {
+  let last = '';
+  for (const [i, x] of (list || []).entries()) {
+    if (!HHMM.test(x.open || '') || !HHMM.test(x.close || '')) return `${where}, session ${i + 1}: choose both times.`;
+    if (x.close <= x.open) return `${where}, session ${i + 1}: it must close after it opens.`;
+    if (last && x.open < last) return `${where}: sessions must be in time order and must not overlap.`;
+    last = x.close;
+    const m = missing4(x.name || {}); if (m.length) return `${where}, session ${i + 1}: the name is missing in: ${m.join(', ')}.`;
+  }
+  return '';
+}
+
+/** Same rules as tools/content.py check_darshan, so the form says what is wrong before saving. */
+function darshanProblem(d) {
+  let m = missing4(d.place || {}); if (m.length) return `The place name is missing in: ${m.join(', ')}.`;
+  for (const [k, , en] of DWEEK) { const p = sessionsProblem(en, d.weekly[k]); if (p) return p; }
+  for (const [i, a] of (d.aarti || []).entries()) {
+    if (!HHMM.test(a.time || '')) return `Aarti ${i + 1}: choose the time.`;
+    m = missing4(a.name || {}); if (m.length) return `Aarti ${i + 1}: the name is missing in: ${m.join(', ')}.`;
+  }
+  const seen = new Set();
+  for (const x of d.special || []) {
+    if (!/^20\d\d-\d\d-\d\d$/.test(x.date || '')) return 'Every special day needs a date.';
+    if (seen.has(x.date)) return `${x.date} is there twice.`;
+    seen.add(x.date);
+    m = missing4(x.name || {}); if (m.length) return `${x.date}: the name is missing in: ${m.join(', ')}.`;
+    if (!x.closed) { if (!(x.sessions || []).length) return `${x.date}: add a session, or mark the day closed.`; const p = sessionsProblem(x.date, x.sessions); if (p) return p; }
+  }
+  if (d.closedToday?.date) { m = missing4(d.closedToday.message || {}); if (m.length) return `The “closed today” message is missing in: ${m.join(', ')}.`; }
+  if (d.phone && !/^\+?\d{10,15}$/.test(d.phone.replace(/[ -]/g, ''))) return 'The phone number is not valid (like +91 99806 13267).';
+  if (d.mapUrl && !/^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|maps\.google\.com)\//.test(d.mapUrl)) return 'The map link must be a Google Maps link (https://maps.app.goo.gl/…).';
+  return '';
+}
+
+async function drawDarshan(force) {
+  const d = await cload('darshan.json', force);
+  const f = await cload('features.json', force);
+  const host = $('#darshan .ccontent');
+  const today = istToday(), closed = d.closedToday?.date === today;
+  const special = (d.special || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  host.innerHTML = `<div class="card"><div class="body">
+      <h4>🛕 Darshan timings${testTag()} <span class="fstate ${f.darshan ? 'on' : ''}">${f.darshan ? 'On in the app' : 'Off: devotees don’t see it yet'}</span></h4>
+      <p class="hint">India time. Devotees see open / closed worked out from these times; nobody has to switch it by hand.
+        Turn the whole feature on or off in ⚙ Features.</p></div></div>
+    <div class="card ${closed ? 'warn' : ''}"><div class="body">
+      <h4>${closed ? '⛔ Darshan is closed today' : 'Close darshan today'}</h4>
+      ${closed ? `<p>${esc(d.closedToday.message?.kn || '')}</p><p class="hint">Turns off by itself at midnight.</p>` : '<p class="hint">For an eclipse or a sudden closure. Turns off by itself at midnight.</p>'}
+      <div class="row">${closed ? '<button id="dsOpen">Open darshan again today</button>' : '<button class="primary" id="dsClose">Close today…</button>'}</div>
+    </div></div>
+    <div class="card"><div class="body"><h4>Weekly timings</h4>
+      <div class="list">${DWEEK.map(([k, kn, en]) => `<div class="meta"><span><b>${kn}</b> ${en}</span><span>${esc(sessText(d.weekly[k]))}</span></div>`).join('')}</div>
+      <div class="meta"><span>🪔 Aarti: ${esc((d.aarti || []).map(a => a.time).join(' · ') || 'none')}</span>
+        <span>${d.phone ? '📞 ' + esc(d.phone) : 'No phone'}</span><span>${d.mapUrl ? '📍 map link set' : 'No map link'}</span></div>
+      <div class="row"><button class="primary" id="dsWeek">Edit weekly timings, aarti and details</button></div></div></div>
+    <div class="card"><div class="body"><h4>Special days</h4>
+      <p class="hint">On a special day these timings replace the weekly ones. Past days can be removed.</p>
+      <div class="list">${special.map(x => `<div class="meta" data-date="${esc(x.date)}"><span><b>${esc(x.date)}</b> ${esc(x.name?.kn || '')}</span>
+        <span>${x.closed ? 'Closed all day' : esc(sessText(x.sessions))}</span>${x.date < today ? '<span class="soft">past</span>' : ''}
+        <button data-sedit>Edit</button><button data-sdel>Remove</button></div>`).join('') || '<p class="soft">None.</p>'}</div>
+      <div class="row"><button class="primary" id="dsNew">＋ New special day</button></div></div></div>`;
+  const copy = () => JSON.parse(JSON.stringify(d));
+  $('#dsWeek').onclick = () => darshanWeekForm(d);
+  $('#dsNew').onclick = () => darshanSpecialForm(d, null);
+  $$('[data-sedit]', host).forEach(b => { b.onclick = () => darshanSpecialForm(d, b.parentElement.dataset.date); });
+  $$('[data-sdel]', host).forEach(b => {
+    b.onclick = () => guard(async () => {
+      const date = b.parentElement.dataset.date, x = copy();
+      x.special = x.special.filter(s => s.date !== date);
+      if (!liveOk(`Remove the special day ${date}?`)) return;
+      if (!(await cfresh('darshan.json'))) return;
+      await csave('file-set', { file: 'darshan.json', data: JSON.stringify(x) }, `Darshan: remove special day ${date}`, false);
+    });
+  });
+  if (closed) $('#dsOpen').onclick = () => guard(async () => {
+    const x = copy(); x.closedToday = { date: '', message: { kn: '', mr: '', hi: '', en: '' } };
+    if (!liveOk('Open darshan again today? Devotees see the normal timings again.')) return;
+    if (!(await cfresh('darshan.json'))) return;
+    await csave('file-set', { file: 'darshan.json', data: JSON.stringify(x) }, 'Darshan: open again today', false);
+  });
+  else $('#dsClose').onclick = () => darshanCloseForm(d);
+}
+
+const sessRows = (pre, list) => `<div class="sess" data-pre="${pre}">${(list || []).map((x, i) => sessRow(pre, i, x)).join('')}</div>
+  <button type="button" data-addsess="${pre}">＋ Add session</button>`;
+const sessRow = (pre, i, x) => `<div class="sessrow" style="border:1px solid #e6d9cc;border-radius:10px;padding:8px;margin:6px 0">
+  <div class="row"><label>Opens<input type="time" name="${pre}.${i}.open" value="${esc(x.open || '')}"></label>
+  <label>Closes<input type="time" name="${pre}.${i}.close" value="${esc(x.close || '')}"></label>
+  <button type="button" data-delsess>Remove session</button></div>${four(`${pre}.${i}.name`, 'Session name', x.name)}</div>`;
+
+function readSessions(f, pre) {
+  const out = [];
+  $$(`.sess[data-pre="${pre}"] .sessrow`, f).forEach(r => {
+    const open = $('input[name$=".open"]', r).value, close = $('input[name$=".close"]', r).value;
+    const base = $('input[name$=".open"]', r).name.replace(/\.open$/, '');
+    out.push({ name: readFour(f, `${base}.name`), open, close });
+  });
+  return out.sort((a, b) => (a.open || '').localeCompare(b.open || ''));
+}
+
+function wireSessions(f) {
+  f.addEventListener('click', ev => {
+    const add = ev.target.closest('[data-addsess]'), del = ev.target.closest('[data-delsess]');
+    if (add) {
+      const pre = add.dataset.addsess, box = $(`.sess[data-pre="${pre}"]`, f);
+      box.insertAdjacentHTML('beforeend', sessRow(pre, 'n' + (++dsSeq), { name: {} }));
+    } else if (del) del.closest('.sessrow').remove();
+  });
+}
+
+function darshanWeekForm(d) {
+  const f = dialog(`<h2>🛕 Weekly timings${testTag()}</h2>
+    ${four('place', 'Place name', d.place)}
+    ${DWEEK.map(([k, kn, en]) => `<h3 style="margin:12px 0 0">${kn} · ${en}</h3>${sessRows(`w.${k}`, d.weekly[k])}`).join('')}
+    <label><input type="checkbox" id="dsSame"> Use Monday’s timings for Tuesday to Sunday</label>
+    <h3 style="margin:12px 0 0">🪔 Aarti</h3>
+    <div class="aartis">${(d.aarti || []).map((a, i) => `<div class="sessrow"><label>Time<input type="time" name="a.${i}.time" value="${esc(a.time)}"></label>${four(`a.${i}.name`, 'Aarti name', a.name)}<button type="button" data-delsess>Remove aarti</button></div>`).join('')}</div>
+    <button type="button" id="dsAddA">＋ Add aarti</button>
+    ${four('note', 'Note for devotees (optional)', d.note, true)}
+    <label>Phone for “Call the Math” (optional)<input type="tel" name="phone" value="${esc(d.phone || '')}" placeholder="+91 99806 13267"></label>
+    <label>Google Maps link for “Directions” (optional)<input type="url" name="mapUrl" value="${esc(d.mapUrl || '')}" placeholder="https://maps.app.goo.gl/…"></label>`,
+  form => {
+    const x = read(), bad = darshanProblem(x);
+    if (bad) return bad;
+    if (JSON.stringify(x) === JSON.stringify(d)) return 'Nothing has changed.';
+    guard(() => saveDarshan(x, 'Darshan: weekly timings', 'Save these darshan timings to the app?'));
+    return '';
+  });
+  wireSessions(f);
+  $('#dsAddA').onclick = () => { const i = 'n' + (++dsSeq); $('.aartis', f).insertAdjacentHTML('beforeend', `<div class="sessrow"><label>Time<input type="time" name="a.${i}.time"></label>${four(`a.${i}.name`, 'Aarti name', {})}<button type="button" data-delsess>Remove aarti</button></div>`); };
+  const read = () => {
+    const x = JSON.parse(JSON.stringify(d));
+    x.place = readFour(f, 'place');
+    for (const [k] of DWEEK) x.weekly[k] = readSessions(f, `w.${k}`);
+    if ($('#dsSame').checked) for (const [k] of DWEEK.slice(1)) x.weekly[k] = JSON.parse(JSON.stringify(x.weekly.mon));
+    x.aarti = $$('.aartis .sessrow', f).map(r => { const t = $('input[type=time]', r); return { name: readFour(f, t.name.replace(/\.time$/, '.name')), time: t.value }; })
+      .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
+    x.note = readFour(f, 'note');
+    x.phone = f.elements.phone.value.trim();
+    x.mapUrl = f.elements.mapUrl.value.trim();
+    return x;
+  };
+  f.oninput = () => { $('.err', f).textContent = darshanProblem(read()); };
+}
+
+function darshanSpecialForm(d, date) {
+  const old = (d.special || []).find(x => x.date === date) || { date: '', name: {}, closed: false, sessions: [] };
+  const f = dialog(`<h2>🛕 ${date ? 'Edit' : 'New'} special day${testTag()}</h2>
+    <label>Date<input type="date" name="date" value="${esc(old.date)}" required></label>
+    ${four('name', 'Name (festival, eclipse…)', old.name)}
+    <label><input type="checkbox" name="closed" ${old.closed ? 'checked' : ''}> No darshan all day</label>
+    <div id="dsSess" ${old.closed ? 'hidden' : ''}>${sessRows('s', old.sessions)}</div>`,
+  form => {
+    const x = JSON.parse(JSON.stringify(d)), y = read();
+    x.special = (x.special || []).filter(s => s.date !== date && s.date !== y.date).concat([y]).sort((a, b) => a.date.localeCompare(b.date));
+    const bad = darshanProblem(x); if (bad) return bad;
+    if (date && date !== y.date && (d.special || []).some(s => s.date === y.date)) return `${y.date} already has a special day.`;
+    guard(() => saveDarshan(x, `Darshan: special day ${y.date}`, `Save the special day ${y.date} to the app?`));
+    return '';
+  });
+  wireSessions(f);
+  const read = () => {
+    const closed = f.elements.closed.checked, y = { date: f.elements.date.value, name: readFour(f, 'name'), closed };
+    if (!closed) y.sessions = readSessions(f, 's');
+    return y;
+  };
+  f.oninput = () => { $('#dsSess').hidden = f.elements.closed.checked; };
+}
+
+function darshanCloseForm(d) {
+  const f = dialog(`<h2>⛔ Close darshan today${testTag()}</h2>
+    <p class="hint">Today (${istToday()}) only. Devotees see this message in a red card; it turns off by itself at midnight.</p>
+    ${four('msg', 'Message to devotees', d.closedToday?.message, true)}
+    <label><input type="checkbox" name="notify" checked> Send a notification to every devotee (only those with darshan timings on)</label>`,
+  form => {
+    const x = JSON.parse(JSON.stringify(d));
+    x.closedToday = { date: istToday(), message: readFour(f, 'msg') };
+    const bad = darshanProblem(x); if (bad) return bad;
+    const notify = f.elements.notify.checked;
+    guard(async () => {
+      if (!liveOk(`Close darshan today${notify ? ' and notify every devotee' : ''}?`)) return;
+      if (!(await cfresh('darshan.json'))) { $('#dlg').close(); return; }
+      $('#dlg').close();
+      await csave('file-set', { file: 'darshan.json', data: JSON.stringify(x) }, 'Darshan: closed today', notify);
+    });
+    return '';
   });
 }
 

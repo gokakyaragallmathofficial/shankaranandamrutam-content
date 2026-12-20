@@ -53,12 +53,12 @@ TR_BOOKS = ('GuruCharitamruta.json',)
 LANGS = ('kn', 'mr', 'hi', 'en')
 FILES = list(BOOKS) + [f'i18n/{l}/{b}' for b in TR_BOOKS for l in ('mr', 'hi', 'en')] + ['content.json', 'i18n/mr/content.json', 'i18n/hi/content.json', 'i18n/en/content.json',
                        'utsava.json', 'seva.json', 'contact.json', 'sankalpa.json', 'patrike.json',
-                       'features.json', 'blessings.json', 'annadana.json']
+                       'features.json', 'blessings.json', 'annadana.json', 'darshan.json']
 SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.json',
-         'features.json', 'blessings.json', 'annadana.json')
+         'features.json', 'blessings.json', 'annadana.json', 'darshan.json')
 # v9.24: the dashboard's ⚙ Features switches. Off = the feature is hidden in the app (its data on the phone is kept).
 WEEKDAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
-FEATURES = ('family', 'prayers', 'sevaReceipts', 'sharePicture', 'annadana', 'search')
+FEATURES = ('family', 'prayers', 'sevaReceipts', 'sharePicture', 'annadana', 'search', 'darshan')
 BLESSING_TYPES = ('birthday', 'anniversary', 'punya', 'other')
 DATE_RE = re.compile(r'^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$')
 THEMES = ('gold', 'blue', 'green', 'maroon', 'amber')
@@ -540,6 +540,8 @@ def check_file(name, data):
         check_blessings(data)
     elif name == 'annadana.json':
         check_annadana(data)
+    elif name == 'darshan.json':
+        check_darshan(data)
     elif name == 'utsava.json':
         if not isinstance(data.get('festivals'), list) or not data['festivals']:
             raise Fail('No festivals.')
@@ -668,6 +670,89 @@ def check_blessings(data):
             raise Fail(f'{t}: every title needs {{name}} (missing in: {", ".join(nameless)}).')
 
 
+TIME_RE = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
+
+
+def check_names4(what, texts, need=True, most=60):
+    texts = texts or {}
+    if not isinstance(texts, dict):
+        raise Fail(f'{what}: the text must be given in all 4 languages.')
+    if need:
+        missing = [l for l in LANGS if not str(texts.get(l, '')).strip()]
+        if missing:
+            raise Fail(f'{what}: needed in all 4 languages (missing: {", ".join(missing)}).')
+    if any(len(str(texts.get(l, ''))) > most for l in LANGS):
+        raise Fail(f'{what}: too long ({most} letters at most).')
+
+
+def check_sessions(where, sessions):
+    if not isinstance(sessions, list) or len(sessions) > 6:
+        raise Fail(f'{where}: at most 6 darshan sessions.')
+    last = ''
+    for i, x in enumerate(sessions, 1):
+        o, c = str(x.get('open', '')), str(x.get('close', ''))
+        if not TIME_RE.match(o) or not TIME_RE.match(c):
+            raise Fail(f'{where}, session {i}: times must look like 06:00.')
+        if c <= o:
+            raise Fail(f'{where}, session {i}: it must close after it opens.')
+        if last and o < last:
+            raise Fail(f'{where}: sessions must be in time order and must not overlap.')
+        last = c
+        check_names4(f'{where}, session {i} name', x.get('name'))
+
+
+def check_darshan(data):
+    """Darshan (visiting) timings: weekly sessions, aarti times, special days and the "closed today" switch.
+    Times are IST, HH:MM. Every name and message in all 4 languages."""
+    check_names4('The place name', data.get('place'))
+    weekly = data.get('weekly')
+    if not isinstance(weekly, dict):
+        raise Fail('The weekly timings are missing.')
+    for d in WEEKDAYS:
+        check_sessions(d.capitalize(), weekly.get(d, []))
+    aarti = data.get('aarti') or []
+    if not isinstance(aarti, list) or len(aarti) > 6:
+        raise Fail('At most 6 aarti times.')
+    for i, a in enumerate(aarti, 1):
+        if not TIME_RE.match(str(a.get('time', ''))):
+            raise Fail(f'Aarti {i}: the time must look like 07:00.')
+        check_names4(f'Aarti {i} name', a.get('name'))
+    seen = set()
+    special = data.get('special') or []
+    if not isinstance(special, list) or len(special) > 60:
+        raise Fail('At most 60 special days.')
+    for x in special:
+        d = str(x.get('date', ''))
+        if not DATE_RE.match(d):
+            raise Fail(f'Special day "{d}" must look like 2027-01-15.')
+        if d in seen:
+            raise Fail(f'{d} is there twice.')
+        seen.add(d)
+        check_names4(f'{d}: the name', x.get('name'))
+        if not isinstance(x.get('closed', False), bool):
+            raise Fail(f'{d}: "closed" must be on or off.')
+        if not x.get('closed'):
+            check_sessions(d, x.get('sessions') or [])
+            if not x.get('sessions'):
+                raise Fail(f'{d}: add at least one session, or mark the day closed.')
+    ct = data.get('closedToday') or {}
+    if not isinstance(ct, dict):
+        raise Fail('"Closed today" is not valid.')
+    if ct.get('date'):
+        if not DATE_RE.match(str(ct['date'])):
+            raise Fail('"Closed today" date must look like 2027-01-15.')
+        check_names4('The "closed today" message', ct.get('message'), most=300)
+    else:
+        check_names4('The "closed today" message', ct.get('message'), need=False, most=300)
+    check_names4('The note', data.get('note'), need=False, most=300)
+    phone = str(data.get('phone', '')).strip()
+    if phone and not re.fullmatch(r'\+?\d{10,15}', phone.replace(' ', '').replace('-', '')):
+        raise Fail('The phone number is not valid (like +91 99806 13267).')
+    url = str(data.get('mapUrl', '')).strip()
+    if url and not re.match(r'^https://(maps\.app\.goo\.gl|goo\.gl/maps|www\.google\.com/maps|maps\.google\.com)/', url):
+        raise Fail('The map link must be a Google Maps link (https://maps.app.goo.gl/…).')
+
+
 def check_annadana(data):
     """Public part of the annadana calendar: amount, blocked days and booked days (date + the name
     only when the sponsor allowed it). Phone numbers and requests stay in Firestore, never here."""
@@ -728,6 +813,31 @@ def notify_patrike(x):
     say('Notification sent.')
 
 
+DARSHAN_HEAD = {'kn': '🛕 ಇಂದು ದರ್ಶನ ಇರುವುದಿಲ್ಲ', 'mr': '🛕 आज दर्शन नाही', 'hi': '🛕 आज दर्शन नहीं होंगे',
+                'en': '🛕 No darshan today'}
+
+
+def notify_darshan(x):
+    """Darshan closed today: one DATA-ONLY message per app language (the app shows it only while its
+    darshan switch is on; a notification part would be shown by Android even when the switch is off)."""
+    session = firebase(required=False)
+    if not session:
+        say('No Firebase key: no notification sent.')
+        return
+    pid, s = session
+    channel = 'test' if target() == 'test' else 'all'
+    for lang in LANGS:
+        body = str((x.get('message') or {}).get(lang, '')).strip().replace('\n', ' ')
+        msg = {
+            'condition': f"'{channel}' in topics && 'lang_{lang}' in topics",
+            'data': {'type': 'darshan', 'title': DARSHAN_HEAD[lang], 'body': body[:200]},
+            'android': {'priority': 'high'},
+        }
+        resp = s.post(f'https://fcm.googleapis.com/v1/projects/{pid}/messages:send', json={'message': msg}, timeout=30)
+        print('Notification', lang, resp.status_code, resp.text[:200])
+    say('Notification sent.')
+
+
 def bank_changed(old, new):
     keys = lambda d: (d.get('upi', {}).get('id'), d.get('upi', {}).get('qrUri'), d.get('upi', {}).get('qrImage'),
                       d.get('bank', {}).get('accNo'), d.get('bank', {}).get('ifsc'), d.get('bank', {}).get('accName'))
@@ -758,6 +868,11 @@ def op_file():
         issue = next((x for x in data.get('issues', []) if x.get('id') == pub and x.get('published')), None)
         if issue:
             notify_patrike(issue)
+    # Darshan closed for today: tell devotees (only when the form asked to, and only for today).
+    if name == 'darshan.json' and notify_choice(False):
+        ct = data.get('closedToday') or {}
+        if ct.get('date') == now().strftime('%Y-%m-%d'):
+            notify_darshan(ct)
     finish_ok(f'Saved: {desc}')
 
 
