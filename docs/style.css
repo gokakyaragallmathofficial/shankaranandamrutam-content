@@ -248,3 +248,4 @@ button.busy{opacity:.6;pointer-events:none}
 .crow { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .crow .n { color: var(--bad); }
 .crow .actions { display: flex; gap: 6px; }
+.card.warn{border-color:#E57373;background:#FFF5F5}
