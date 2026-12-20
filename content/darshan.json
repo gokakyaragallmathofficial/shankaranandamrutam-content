@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 2,
  "place": {
   "kn": "ಮಹಾಲಿಂಗಧಾಮ",
   "mr": "महालिंगधाम",
@@ -170,16 +170,7 @@
     "hi": "सुबह की आरती",
     "en": "Morning aarti"
    },
-   "time": "07:00"
-  },
-  {
-   "name": {
-    "kn": "ಸಂಜೆ ಆರತಿ",
-    "mr": "संध्याकाळची आरती",
-    "hi": "शाम की आरती",
-    "en": "Evening aarti"
-   },
-   "time": "19:30"
+   "time": "08:30"
   }
  ],
  "special": [],
@@ -198,6 +189,6 @@
   "hi": "उत्सव के दिनों में समय बदल सकता है. श्री मठ समय बदले तो ऐप अपने आप दिखाएगा.",
   "en": "Timings can change on utsava days. When the Math changes them, the app shows the new times on its own."
  },
- "phone": "",
+ "phone": "+919980613267",
  "mapUrl": ""
 }
