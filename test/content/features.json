@@ -1,10 +1,10 @@
 {
- "version": 16,
+ "version": 17,
  "family": false,
  "prayers": true,
  "sevaReceipts": true,
  "sharePicture": true,
  "annadana": false,
- "search": true,
+ "search": false,
  "darshan": true
 }
