@@ -1241,6 +1241,17 @@ function darshanProblem(d) {
     if (!HHMM.test(a.time || '')) return `Aarti ${i + 1}: choose the time.`;
     m = missing4(a.name || {}); if (m.length) return `Aarti ${i + 1}: the name is missing in: ${m.join(', ')}.`;
   }
+  const at = d.aartiTimes;
+  if (at) {
+    const pair = (where, p) => {
+      p = p || {};
+      if ((p.m && !HHMM.test(p.m)) || (p.e && !HHMM.test(p.e))) return `Aarti times, ${where}: choose the time again.`;
+      if (p.m && p.e && p.e <= p.m) return `Aarti times, ${where}: the evening aarti must be after the morning aarti.`;
+      return '';
+    };
+    const p = at.mode === 'byday' ? DWEEK.map(([k, , en]) => pair(en, (at.week || {})[k])).find(Boolean) : pair('every day', at.same);
+    if (p) return p;
+  }
   const seen = new Set();
   for (const x of d.special || []) {
     if (!/^20\d\d-\d\d-\d\d$/.test(x.date || '')) return 'Every special day needs a date.';
@@ -1272,9 +1283,9 @@ async function drawDarshan(force) {
     </div></div>
     <div class="card"><div class="body"><h4>Weekly timings</h4>
       <div class="list">${DWEEK.map(([k, kn, en]) => `<div class="meta"><span><b>${kn}</b> ${en}</span><span>${esc(sessText(d.weekly[k]))}</span></div>`).join('')}</div>
-      <div class="meta"><span>🪔 Aarti: ${esc((d.aarti || []).map(a => a.time).join(' · ') || 'none')}</span>
-        <span>${d.phone ? '📞 ' + esc(d.phone) : 'No phone'}</span><span>${d.mapUrl ? '📍 map link set' : 'No map link'}</span></div>
-      <div class="row"><button class="primary" id="dsWeek">Edit weekly timings, aarti and details</button></div></div></div>
+      <div class="meta"><span>${d.phone ? '📞 ' + esc(d.phone) : 'No phone'}</span><span>${d.mapUrl ? '📍 map link set' : 'No map link'}</span></div>
+      <div class="row"><button class="primary" id="dsWeek">Edit weekly timings and details</button></div></div></div>
+    ${aartiCard(d)}
     <div class="card"><div class="body"><h4>Special days</h4>
       <p class="hint">On a special day these timings replace the weekly ones. Past days can be removed.</p>
       <div class="list">${special.map(x => `<div class="meta" data-date="${esc(x.date)}"><span><b>${esc(x.date)}</b> ${esc(x.name?.kn || '')}</span>
@@ -1283,6 +1294,7 @@ async function drawDarshan(force) {
       <div class="row"><button class="primary" id="dsNew">＋ New special day</button></div></div></div>`;
   const copy = () => JSON.parse(JSON.stringify(d));
   $('#dsWeek').onclick = () => darshanWeekForm(d);
+  $('#dsAarti').onclick = () => darshanAartiForm(d);
   $('#dsNew').onclick = () => darshanSpecialForm(d, null);
   $$('[data-sedit]', host).forEach(b => { b.onclick = () => darshanSpecialForm(d, b.parentElement.dataset.date); });
   $$('[data-sdel]', host).forEach(b => {
@@ -1301,6 +1313,82 @@ async function drawDarshan(force) {
     await csave('file-set', { file: 'darshan.json', data: JSON.stringify(x) }, 'Darshan: open again today', false);
   });
   else $('#dsClose').onclick = () => darshanCloseForm(d);
+}
+
+// ---- 🪔 Aarti times (admin 1.0.2): morning and evening, the same every day or by day ----
+// The app reads only "aarti" (today's list). The Content: Save form and the nightly "Aarti: today's times"
+// job fill it from "aartiTimes"; a blank time means no aarti then.
+const AARTI_NAMES = {
+  m: { kn: 'ಬೆಳಿಗ್ಗೆ ಆರತಿ', mr: 'सकाळची आरती', hi: 'सुबह की आरती', en: 'Morning aarti' },
+  e: { kn: 'ಸಂಜೆ ಆರತಿ', mr: 'सायंकाळची आरती', hi: 'शाम की आरती', en: 'Evening aarti' },
+};
+/** The admin's aarti times; from the older single "aarti" list when not set yet. */
+function aartiPlan(d) {
+  if (d.aartiTimes) return JSON.parse(JSON.stringify(d.aartiTimes));
+  const ts = (d.aarti || []).map(a => a.time).filter(Boolean).sort();
+  const same = { m: ts.find(t => t < '12:00') || '', e: ts.find(t => t >= '12:00') || '' };
+  return { mode: 'same', same, week: Object.fromEntries(DWEEK.map(([k]) => [k, { ...same }])) };
+}
+const istWeekday = () => DWEEK[(new Date(Date.now() + 330 * 60000).getUTCDay() + 6) % 7][0];
+function aartiToday(plan) {
+  const p = (plan.mode === 'byday' ? (plan.week || {})[istWeekday()] : plan.same) || {};
+  return ['m', 'e'].filter(k => p[k]).map(k => ({ name: AARTI_NAMES[k], time: p[k] }));
+}
+const ampm = t => {
+  if (!t) return '—';
+  const [h, m] = t.split(':').map(Number);
+  return `${(h + 11) % 12 + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+};
+
+function aartiCard(d) {
+  const p = aartiPlan(d), today = istWeekday();
+  const rows = p.mode === 'byday'
+    ? DWEEK.map(([k, kn, en]) => `<div class="meta aday${k === today ? ' today' : ''}"><span><b>${kn}</b> <span>${en}</span>${k === today ? ' <span class="fstate on">Today</span>' : ''}</span>
+        <span>☀ ${ampm((p.week[k] || {}).m)}</span><span>🌙 ${ampm((p.week[k] || {}).e)}</span></div>`).join('')
+    : `<div class="meta"><span>☀ Morning aarti <b>${ampm(p.same.m)}</b></span><span>🌙 Evening aarti <b>${ampm(p.same.e)}</b></span></div>`;
+  return `<div class="card"><div class="body"><h4>🪔 Aarti times <span class="fstate on">${p.mode === 'byday' ? 'By day' : 'Same every day'}</span></h4>
+      <div class="list">${rows}</div>
+      <p class="hint">Devotees see these in ದರ್ಶನ ಸಮಯ and their aarti reminder follows them.${p.mode === 'byday' ? ' Each day’s times go to the app just after midnight.' : ''}</p>
+      <div class="row"><button class="primary" id="dsAarti">Edit aarti times</button></div></div></div>`;
+}
+
+function darshanAartiForm(d) {
+  const p = aartiPlan(d);
+  const pair = (pre, v) => `<div class="row"><label>☀ Morning aarti<input type="time" name="${pre}.m" value="${esc(v.m || '')}"></label>
+    <label>🌙 Evening aarti<input type="time" name="${pre}.e" value="${esc(v.e || '')}"></label></div>`;
+  const f = dialog(`<h2>🪔 Aarti times${testTag()}</h2>
+    <div class="aseg" role="radiogroup" aria-label="Aarti times"><label><input type="radio" name="mode" value="same" ${p.mode !== 'byday' ? 'checked' : ''}> Same every day</label>
+      <label><input type="radio" name="mode" value="byday" ${p.mode === 'byday' ? 'checked' : ''}> By day</label></div>
+    <div id="arSame" ${p.mode === 'byday' ? 'hidden' : ''}>${pair('same', p.same || {})}</div>
+    <div id="arWeek" ${p.mode === 'byday' ? '' : 'hidden'}>
+      ${DWEEK.map(([k, kn, en]) => `<h3 style="margin:12px 0 0">${kn} · ${en}</h3>${pair(`w.${k}`, (p.week || {})[k] || {})}`).join('')}
+      <div class="row"><button type="button" id="arCopy">Use Monday’s times for every day</button></div></div>
+    <p class="hint">Leave a time empty for no aarti then. Only the times change; the names stay “Morning aarti” and “Evening aarti” in all four languages.</p>`,
+  form => {
+    const x = read(), bad = darshanProblem(x);
+    if (bad) return bad;
+    if (JSON.stringify(x) === JSON.stringify(d)) return 'Nothing has changed.';
+    guard(() => saveDarshan(x, 'Darshan: aarti times', 'Save these aarti times to the app?'));
+    return '';
+  });
+  const v = n => f.elements[n].value;
+  const read = () => {
+    const x = JSON.parse(JSON.stringify(d));
+    const mode = f.querySelector('input[name=mode]:checked').value;
+    x.aartiTimes = { mode, same: { m: v('same.m'), e: v('same.e') },
+      week: Object.fromEntries(DWEEK.map(([k]) => [k, { m: v(`w.${k}.m`), e: v(`w.${k}.e`) }])) };
+    x.aarti = aartiToday(x.aartiTimes);
+    return x;
+  };
+  $('#arCopy').onclick = () => {
+    for (const [k] of DWEEK.slice(1)) { f.elements[`w.${k}.m`].value = v('w.mon.m'); f.elements[`w.${k}.e`].value = v('w.mon.e'); }
+    f.oninput();
+  };
+  f.oninput = () => {
+    const by = f.querySelector('input[name=mode]:checked').value === 'byday';
+    $('#arSame').hidden = by; $('#arWeek').hidden = !by;
+    $('.err', f).textContent = darshanProblem(read());
+  };
 }
 
 const sessRows = (pre, list) => `<div class="sess" data-pre="${pre}">${(list || []).map((x, i) => sessRow(pre, i, x)).join('')}</div>
@@ -1335,9 +1423,6 @@ function darshanWeekForm(d) {
     ${four('place', 'Place name', d.place)}
     ${DWEEK.map(([k, kn, en]) => `<h3 style="margin:12px 0 0">${kn} · ${en}</h3>${sessRows(`w.${k}`, d.weekly[k])}`).join('')}
     <label><input type="checkbox" id="dsSame"> Use Monday’s timings for Tuesday to Sunday</label>
-    <h3 style="margin:12px 0 0">🪔 Aarti</h3>
-    <div class="aartis">${(d.aarti || []).map((a, i) => `<div class="sessrow"><label>Time<input type="time" name="a.${i}.time" value="${esc(a.time)}"></label>${four(`a.${i}.name`, 'Aarti name', a.name)}<button type="button" data-delsess>Remove aarti</button></div>`).join('')}</div>
-    <button type="button" id="dsAddA">＋ Add aarti</button>
     ${four('note', 'Note for devotees (optional)', d.note, true)}
     <label>Phone for “Call the Math” (optional)<input type="tel" name="phone" value="${esc(d.phone || '')}" placeholder="+91 99806 13267"></label>
     <label>Google Maps link for “Directions” (optional)<input type="url" name="mapUrl" value="${esc(d.mapUrl || '')}" placeholder="https://maps.app.goo.gl/…"></label>`,
@@ -1349,14 +1434,11 @@ function darshanWeekForm(d) {
     return '';
   });
   wireSessions(f);
-  $('#dsAddA').onclick = () => { const i = 'n' + (++dsSeq); $('.aartis', f).insertAdjacentHTML('beforeend', `<div class="sessrow"><label>Time<input type="time" name="a.${i}.time"></label>${four(`a.${i}.name`, 'Aarti name', {})}<button type="button" data-delsess>Remove aarti</button></div>`); };
   const read = () => {
     const x = JSON.parse(JSON.stringify(d));
     x.place = readFour(f, 'place');
     for (const [k] of DWEEK) x.weekly[k] = readSessions(f, `w.${k}`);
     if ($('#dsSame').checked) for (const [k] of DWEEK.slice(1)) x.weekly[k] = JSON.parse(JSON.stringify(x.weekly.mon));
-    x.aarti = $$('.aartis .sessrow', f).map(r => { const t = $('input[type=time]', r); return { name: readFour(f, t.name.replace(/\.time$/, '.name')), time: t.value }; })
-      .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
     x.note = readFour(f, 'note');
     x.phone = f.elements.phone.value.trim();
     x.mapUrl = f.elements.mapUrl.value.trim();

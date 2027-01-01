@@ -14,7 +14,7 @@ when songs are added, moved or removed.
 Usage: python tools/content.py <op>   (inputs come from environment variables, see each op)
   song-add | song-edit | song-move | song-archive | song-restore
   nudi-add | nudi-edit | nudi-move | nudi-archive | nudi-restore
-  page-set | file-set | publish | check
+  page-set | file-set | publish | check | aarti-today
 """
 import base64
 import datetime
@@ -701,6 +701,69 @@ def check_sessions(where, sessions):
         check_names4(f'{where}, session {i} name', x.get('name'))
 
 
+AARTI_NAMES = {
+    'm': {'kn': 'ಬೆಳಿಗ್ಗೆ ಆರತಿ', 'mr': 'सकाळची आरती', 'hi': 'सुबह की आरती', 'en': 'Morning aarti'},
+    'e': {'kn': 'ಸಂಜೆ ಆರತಿ', 'mr': 'सायंकाळची आरती', 'hi': 'शाम की आरती', 'en': 'Evening aarti'},
+}
+
+
+def check_aarti_times(t):
+    """Admin 1.0.2: morning and evening aarti times, the same every day ("same") or per weekday ("byday").
+    A blank time means no aarti then. The app itself still reads only "aarti" (today's list)."""
+    if t is None:
+        return
+    if not isinstance(t, dict) or t.get('mode') not in ('same', 'byday'):
+        raise Fail('Aarti times: choose "same every day" or "by day".')
+
+    def pair(where, p):
+        if not isinstance(p, dict):
+            raise Fail(f'Aarti times, {where}: not valid.')
+        m, e = str(p.get('m', '')), str(p.get('e', ''))
+        for k, v in (('morning', m), ('evening', e)):
+            if v and not TIME_RE.match(v):
+                raise Fail(f'Aarti times, {where}: the {k} time must look like 07:00.')
+        if m and e and e <= m:
+            raise Fail(f'Aarti times, {where}: the evening aarti must be after the morning aarti.')
+    pair('every day', t.get('same') or {})
+    week = t.get('week') or {}
+    if not isinstance(week, dict):
+        raise Fail('Aarti times by day: not valid.')
+    for d in WEEKDAYS:
+        pair(d.capitalize(), week.get(d) or {})
+
+
+def aarti_for(data, day):
+    """Today's aarti list (what the app reads) from the admin's aarti times; None when there are none."""
+    t = data.get('aartiTimes')
+    if not isinstance(t, dict):
+        return None
+    p = (t.get('week') or {}).get(WEEKDAYS[day.weekday()]) if t.get('mode') == 'byday' else t.get('same')
+    p = p or {}
+    return [{'name': AARTI_NAMES[k], 'time': p[k]} for k in ('m', 'e') if p.get(k)]
+
+
+def op_aarti_today():
+    """Runs by itself just after midnight (India time): with aarti times "by day", today's times go to the app."""
+    if not os.path.exists(path('darshan.json')):
+        finish_ok('No darshan file.')
+        return
+
+    def apply():
+        data = read_json(path('darshan.json'), {})
+        today = aarti_for(data, now())
+        if today is None or today == data.get('aarti'):
+            return 'nothing to change'
+        data['aarti'] = today
+        data['version'] = int(data.get('version', 0)) + 1
+        write_json(path('darshan.json'), data)
+        return 'aarti times for today'
+
+    desc, _ = save_with_retry(apply, lambda d: f'Darshan: {d}', [folder()])
+    if desc != 'nothing to change':
+        publish()
+    finish_ok(f'Aarti: {desc}')
+
+
 def check_darshan(data):
     """Darshan (visiting) timings: weekly sessions, aarti times, special days and the "closed today" switch.
     Times are IST, HH:MM. Every name and message in all 4 languages."""
@@ -717,6 +780,7 @@ def check_darshan(data):
         if not TIME_RE.match(str(a.get('time', ''))):
             raise Fail(f'Aarti {i}: the time must look like 07:00.')
         check_names4(f'Aarti {i} name', a.get('name'))
+    check_aarti_times(data.get('aartiTimes'))
     seen = set()
     special = data.get('special') or []
     if not isinstance(special, list) or len(special) > 60:
@@ -854,6 +918,8 @@ def op_file():
 
     def apply():
         old = read_json(path(name), {})
+        if name == 'darshan.json' and aarti_for(data, now()) is not None:
+            data['aarti'] = aarti_for(data, now())  # today's times from the admin's aarti times
         if name == 'seva.json':
             data['changed'] = now().strftime('%Y-%m-%d') if bank_changed(old, data) else old.get('changed', '')
         data['version'] = int(old.get('version', 0)) + 1
@@ -1282,6 +1348,8 @@ def main():
             publish()
         except Fail as e:
             print('Not published:', e)
+    elif op == 'aarti-today':
+        op_aarti_today()
     elif op in OPS:
         OPS[op]()
     else:

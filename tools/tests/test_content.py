@@ -325,6 +325,45 @@ class ContentForms(unittest.TestCase):
         self.assertNotEqual(self.run_op('file-set', FILE='features.json',
                                         DATA=json.dumps({k: v for k, v in f.items() if k != 'darshan'})).returncode, 0)
 
+    def test_aarti_times_same_and_by_day(self):
+        import datetime
+        sys.path.insert(0, TOOLS)
+        import content as C
+        x = self.book('darshan.json')
+        def bad(t, why):
+            d = json.loads(json.dumps(x)); d['aartiTimes'] = t
+            r = self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d))
+            self.assertNotEqual(r.returncode, 0, why)
+        bad({'mode': 'weekly', 'same': {}}, 'mode')
+        bad({'mode': 'same', 'same': {'m': '7:00', 'e': ''}}, 'time format')
+        bad({'mode': 'same', 'same': {'m': '19:00', 'e': '07:00'}}, 'evening before morning')
+        bad({'mode': 'byday', 'same': {}, 'week': {'mon': {'m': '06:30', 'e': '25:00'}}}, 'by-day time')
+        # same every day: today's list is both times, with the fixed names
+        d = json.loads(json.dumps(x))
+        d['aartiTimes'] = {'mode': 'same', 'same': {'m': '07:00', 'e': '19:30'}, 'week': {}}
+        d['aarti'] = []
+        r = self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        saved = self.book('darshan.json')
+        self.assertEqual([a['time'] for a in saved['aarti']], ['07:00', '19:30'])
+        self.assertEqual(saved['aarti'][1]['name']['en'], 'Evening aarti')
+        # by day: the list follows the weekday; a blank time means no aarti then
+        week = {k: {'m': '07:00', 'e': '19:30'} for k in C.WEEKDAYS}
+        week['mon'] = {'m': '06:30', 'e': '20:30'}
+        week['sun'] = {'m': '', 'e': '19:00'}
+        plan = {'aartiTimes': {'mode': 'byday', 'same': {}, 'week': week}}
+        mon, sun = datetime.date(2027, 2, 1), datetime.date(2027, 2, 7)
+        self.assertEqual([a['time'] for a in C.aarti_for(plan, mon)], ['06:30', '20:30'])
+        self.assertEqual([a['time'] for a in C.aarti_for(plan, sun)], ['19:00'])
+        self.assertIsNone(C.aarti_for({}, mon))
+        # the nightly job: saves only when today's list differs
+        d = self.book('darshan.json'); d['aartiTimes'] = plan['aartiTimes']
+        self.assertEqual(self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d)).returncode, 0)
+        v = self.book('darshan.json')['version']
+        r = self.run_op('aarti-today')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.book('darshan.json')['version'], v)          # already today's list: nothing saved
+
     def test_contact_website_link(self):
         c = self.book('contact.json')
         title = {'kn': 'ಮಠದ ವೆಬ್‌ಸೈಟ್', 'mr': 'मठाची वेबसाइट', 'hi': 'मठ की वेबसाइट', 'en': 'Math website'}
