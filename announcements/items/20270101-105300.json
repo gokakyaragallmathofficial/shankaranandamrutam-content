@@ -7,5 +7,9 @@
  "sent": "2027-01-01",
  "sent_by": "gokakyaragallmathofficial",
  "type": "event",
- "keep_after": 1
+ "keep_after": 0,
+ "end_date": "2027-01-01",
+ "event_time": "23:58",
+ "edited": "2027-01-01T10:54:01+05:30",
+ "edited_by": "gokakyaragallmathofficial"
 }
