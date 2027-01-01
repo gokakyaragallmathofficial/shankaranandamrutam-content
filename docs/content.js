@@ -1343,7 +1343,7 @@ const ampm = t => {
 function aartiCard(d) {
   const p = aartiPlan(d), today = istWeekday();
   const rows = p.mode === 'byday'
-    ? DWEEK.map(([k, kn, en]) => `<div class="meta aday${k === today ? ' today' : ''}"><span><b>${kn}</b> ${en}${k === today ? ' · today' : ''}</span>
+    ? DWEEK.map(([k, kn, en]) => `<div class="meta aday${k === today ? ' today' : ''}"><span><b>${kn}</b> <span>${en}</span>${k === today ? ' <span class="fstate on">Today</span>' : ''}</span>
         <span>☀ ${ampm((p.week[k] || {}).m)}</span><span>🌙 ${ampm((p.week[k] || {}).e)}</span></div>`).join('')
     : `<div class="meta"><span>☀ Morning aarti <b>${ampm(p.same.m)}</b></span><span>🌙 Evening aarti <b>${ampm(p.same.e)}</b></span></div>`;
   return `<div class="card"><div class="body"><h4>🪔 Aarti times <span class="fstate on">${p.mode === 'byday' ? 'By day' : 'Same every day'}</span></h4>
@@ -1357,7 +1357,7 @@ function darshanAartiForm(d) {
   const pair = (pre, v) => `<div class="row"><label>☀ Morning aarti<input type="time" name="${pre}.m" value="${esc(v.m || '')}"></label>
     <label>🌙 Evening aarti<input type="time" name="${pre}.e" value="${esc(v.e || '')}"></label></div>`;
   const f = dialog(`<h2>🪔 Aarti times${testTag()}</h2>
-    <div class="seg" role="radiogroup" aria-label="Aarti times"><label><input type="radio" name="mode" value="same" ${p.mode !== 'byday' ? 'checked' : ''}> Same every day</label>
+    <div class="aseg" role="radiogroup" aria-label="Aarti times"><label><input type="radio" name="mode" value="same" ${p.mode !== 'byday' ? 'checked' : ''}> Same every day</label>
       <label><input type="radio" name="mode" value="byday" ${p.mode === 'byday' ? 'checked' : ''}> By day</label></div>
     <div id="arSame" ${p.mode === 'byday' ? 'hidden' : ''}>${pair('same', p.same || {})}</div>
     <div id="arWeek" ${p.mode === 'byday' ? '' : 'hidden'}>
