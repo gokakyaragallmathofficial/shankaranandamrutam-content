@@ -1,5 +1,5 @@
 {
- "version": 4,
+ "version": 5,
  "place": {
   "kn": "ಶ್ರೀ ಸದ್ಗುರು ಯರಗಲ್ ಸ್ವಾಮಿ ಸಂಸ್ಥಾನ ಮಠ, ಮಹಾಲಿಂಗಧಾಮ",
   "mr": "श्री सद्गुरू यरगल स्वामी संस्थान मठ, महालिंगधाम",
@@ -190,5 +190,42 @@
   "en": "Timings can change on utsava days. When the Math changes them, the app shows the new times on its own."
  },
  "phone": "+919980613267",
- "mapUrl": ""
+ "mapUrl": "",
+ "aartiTimes": {
+  "mode": "byday",
+  "same": {
+   "m": "09:30",
+   "e": ""
+  },
+  "week": {
+   "mon": {
+    "m": "08:30",
+    "e": "19:06"
+   },
+   "tue": {
+    "m": "09:30",
+    "e": ""
+   },
+   "wed": {
+    "m": "09:30",
+    "e": ""
+   },
+   "thu": {
+    "m": "09:30",
+    "e": "20:06"
+   },
+   "fri": {
+    "m": "09:30",
+    "e": ""
+   },
+   "sat": {
+    "m": "09:30",
+    "e": ""
+   },
+   "sun": {
+    "m": "09:30",
+    "e": ""
+   }
+  }
+ }
 }
