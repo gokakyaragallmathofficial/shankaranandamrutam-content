@@ -249,3 +249,9 @@ button.busy{opacity:.6;pointer-events:none}
 .crow .n { color: var(--bad); }
 .crow .actions { display: flex; gap: 6px; }
 .card.warn{border-color:#E57373;background:#FFF5F5}
+
+/* 🪔 Aarti times (admin 1.0.2) */
+.seg { display: flex; gap: 8px; margin: 10px 0; }
+.seg label { flex: 1; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+.seg label:has(input:checked) { border-color: var(--saffron); background: #FFF3E0; font-weight: 600; }
+.meta.aday.today { background: #FFF3E0; border-radius: 8px; padding: 4px 8px; }

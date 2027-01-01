@@ -1,0 +1,41 @@
+# Runs by itself just after midnight, India time (Admin app 1.0.2).
+# When the Math set the aarti times "by day", today's morning and evening aarti times go to the app
+# (darshan.json "aarti", which the devotee app already reads). With "same every day" nothing changes.
+# See op_aarti_today in tools/content.py.
+name: "Aarti: today's times"
+
+on:
+  schedule:
+    - cron: "31 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Shares the Content: Save queue, so it never publishes over a save.
+concurrency:
+  group: content
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      max-parallel: 1
+      matrix:
+        target: [live, test]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q google-auth requests
+      - name: "Today's aarti times (${{ matrix.target }})"
+        env:
+          TARGET: ${{ matrix.target }}
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python tools/content.py aarti-today
