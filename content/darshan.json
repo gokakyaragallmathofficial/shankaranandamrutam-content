@@ -1,10 +1,10 @@
 {
- "version": 3,
+ "version": 4,
  "place": {
   "kn": "ಶ್ರೀ ಸದ್ಗುರು ಯರಗಲ್ ಸ್ವಾಮಿ ಸಂಸ್ಥಾನ ಮಠ, ಮಹಾಲಿಂಗಧಾಮ",
-  "mr": "महालिंगधाम",
-  "hi": "महालिंगधाम",
-  "en": "Mahalingadham"
+  "mr": "श्री सद्गुरू यरगल स्वामी संस्थान मठ, महालिंगधाम",
+  "hi": "श्री सद्गुरू यरगल स्वामी संस्थान मठ, महालिंगधाम",
+  "en": "Sri Sadguru Yaragall Swami Sansthan Math, Mahaling Dham"
  },
  "weekly": {
   "mon": [
