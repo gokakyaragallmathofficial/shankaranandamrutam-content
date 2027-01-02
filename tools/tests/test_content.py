@@ -251,7 +251,7 @@ class ContentForms(unittest.TestCase):
     def test_features_switches(self):
         f = self.book('features.json')
         # The Math switches these in the dashboard, so only their kind is fixed (they started Off).
-        self.assertTrue(all(isinstance(v, bool) for k, v in f.items() if k != 'version'))
+        self.assertTrue(all(isinstance(v, bool) for k, v in f.items() if k not in ('version', 'menu', 'home')))
         bad = dict(f, prayers='yes')
         self.assertNotEqual(self.run_op('file-set', FILE='features.json', DATA=json.dumps(bad)).returncode, 0)
         bad = dict(f, volunteers=True)
@@ -262,6 +262,21 @@ class ContentForms(unittest.TestCase):
         d, m = self.published()
         pub = json.load(open(os.path.join(d, 'test', m['rev'], 'features.json'), encoding='utf-8'))
         self.assertTrue(pub['family'] and pub['sharePicture'] and pub['prayers'] == f['prayers'])
+
+    def test_features_menu_and_home(self):
+        """v1.0.2: side menu lines and Home parts on/off; a missing key means On, so partial objects are fine."""
+        f = self.book('features.json')
+        f = {k: v for k, v in f.items() if k not in ('menu', 'home')}
+        for bad in (dict(f, menu=True), dict(f, menu={'japa': 'off'}), dict(f, menu={'settings': False}),
+                    dict(f, home={'kavyaLahari': 1}), dict(f, home={'darshan': False}), dict(f, home=[])):
+            self.assertNotEqual(self.run_op('file-set', FILE='features.json', DATA=json.dumps(bad)).returncode, 0, bad)
+        good = dict(f, menu={'japa': False}, home={'slides': False, 'audio': True})
+        r = self.run_op('file-set', FILE='features.json', DATA=json.dumps(good))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        d, m = self.published()
+        pub = json.load(open(os.path.join(d, 'test', m['rev'], 'features.json'), encoding='utf-8'))
+        self.assertEqual(pub['menu'], {'japa': False})
+        self.assertEqual(pub['home'], {'slides': False, 'audio': True})
 
     def test_blessings_rules(self):
         b = self.book('blessings.json')
@@ -363,6 +378,34 @@ class ContentForms(unittest.TestCase):
         r = self.run_op('aarti-today')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.book('darshan.json')['version'], v)          # already today's list: nothing saved
+
+    def test_aarti_only_today(self):
+        import datetime
+        x = self.book('darshan.json')
+        ist = (datetime.datetime.utcnow() + datetime.timedelta(hours=5, minutes=30)).strftime('%Y-%m-%d')
+        usual = {'mode': 'same', 'same': {'m': '07:00', 'e': '19:30'}, 'week': {}}
+        # bad date / bad times are refused
+        for one in ({'date': 'today', 'm': '07:00', 'e': '20:00'}, {'date': ist, 'm': '21:00', 'e': '20:00'}):
+            d = json.loads(json.dumps(x)); d['aartiTimes'] = dict(usual, today=one)
+            self.assertNotEqual(self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d)).returncode, 0, one)
+        # "Only today": today's list uses the one-day times, the usual times stay saved
+        d = json.loads(json.dumps(x)); d['aartiTimes'] = dict(usual, today={'date': ist, 'm': '07:00', 'e': '20:00'})
+        r = self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        saved = self.book('darshan.json')
+        self.assertEqual([a['time'] for a in saved['aarti']], ['07:00', '20:00'])
+        self.assertEqual(saved['aartiTimes']['same'], {'m': '07:00', 'e': '19:30'})
+        # the nightly job leaves today's change alone on the same day
+        v = saved['version']
+        self.assertEqual(self.run_op('aarti-today').returncode, 0)
+        self.assertEqual(self.book('darshan.json')['version'], v)
+        # a past "Only today" (yesterday's): the nightly job brings the usual times back and removes it
+        d = self.book('darshan.json'); d['aartiTimes']['today'] = {'date': '2026-12-31', 'm': '06:00', 'e': '21:00'}
+        self.assertEqual(self.run_op('file-set', FILE='darshan.json', DATA=json.dumps(d)).returncode, 0)
+        self.assertEqual(self.run_op('aarti-today').returncode, 0)
+        after = self.book('darshan.json')
+        self.assertNotIn('today', after['aartiTimes'])
+        self.assertEqual([a['time'] for a in after['aarti']], ['07:00', '19:30'])
 
     def test_contact_website_link(self):
         c = self.book('contact.json')

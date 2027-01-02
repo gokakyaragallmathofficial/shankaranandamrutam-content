@@ -59,6 +59,10 @@ SMALL = ('seva.json', 'contact.json', 'utsava.json', 'sankalpa.json', 'patrike.j
 # v9.24: the dashboard's ⚙ Features switches. Off = the feature is hidden in the app (its data on the phone is kept).
 WEEKDAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
 FEATURES = ('family', 'prayers', 'sevaReceipts', 'sharePicture', 'annadana', 'search', 'darshan')
+# v1.0.2: side menu lines and Home screen parts, on/off. A missing key means On.
+MENU_ITEMS = ('updates', 'panchang', 'japa', 'sankalpa', 'book', 'itihasa', 'nannaBagge', 'contact', 'share')
+HOME_ITEMS = ('slides', 'darshanPill', 'nextFest', 'kavyaLahari', 'kavyaSudha', 'kavyamruta', 'parampare',
+              'siddhaStory', 'guruCharite', 'guruStuti', 'nudimuttu', 'audio', 'utsava', 'favourites', 'seva')
 BLESSING_TYPES = ('birthday', 'anniversary', 'punya', 'other')
 DATE_RE = re.compile(r'^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$')
 THEMES = ('gold', 'blue', 'green', 'maroon', 'amber')
@@ -641,6 +645,16 @@ def check_features(data):
     for k, v in data.items():
         if k == 'version':
             continue
+        if k in ('menu', 'home'):
+            known, label = (MENU_ITEMS, 'side menu') if k == 'menu' else (HOME_ITEMS, 'Home screen')
+            if not isinstance(v, dict):
+                raise Fail(f'The {label} switches must be a list of on/off.')
+            for kk, vv in v.items():
+                if kk not in known:
+                    raise Fail(f'Unknown {label} item "{kk}".')
+                if not isinstance(vv, bool):
+                    raise Fail(f'{label} item "{kk}" must be on or off.')
+            continue
         if k not in FEATURES:
             raise Fail(f'Unknown feature "{k}".')
         if not isinstance(v, bool):
@@ -730,6 +744,11 @@ def check_aarti_times(t):
         raise Fail('Aarti times by day: not valid.')
     for d in WEEKDAYS:
         pair(d.capitalize(), week.get(d) or {})
+    today = t.get('today')
+    if today is not None:  # one day only ("Only today"): back to the usual times the next day
+        if not isinstance(today, dict) or not re.match(r'^20\d\d-\d\d-\d\d$', str(today.get('date', ''))):
+            raise Fail('Aarti times, only today: the date is not valid.')
+        pair('today only', today)
 
 
 def aarti_for(data, day):
@@ -737,13 +756,18 @@ def aarti_for(data, day):
     t = data.get('aartiTimes')
     if not isinstance(t, dict):
         return None
-    p = (t.get('week') or {}).get(WEEKDAYS[day.weekday()]) if t.get('mode') == 'byday' else t.get('same')
+    one = t.get('today')
+    if isinstance(one, dict) and one.get('date') == day.strftime('%Y-%m-%d'):
+        p = one  # "Only today"
+    else:
+        p = (t.get('week') or {}).get(WEEKDAYS[day.weekday()]) if t.get('mode') == 'byday' else t.get('same')
     p = p or {}
     return [{'name': AARTI_NAMES[k], 'time': p[k]} for k in ('m', 'e') if p.get(k)]
 
 
 def op_aarti_today():
-    """Runs by itself just after midnight (India time): with aarti times "by day", today's times go to the app."""
+    """Runs by itself just after midnight (India time): today's aarti times go to the app ("by day", or the usual
+    times again after an "Only today" change, which is then removed)."""
     if not os.path.exists(path('darshan.json')):
         finish_ok('No darshan file.')
         return
@@ -751,8 +775,14 @@ def op_aarti_today():
     def apply():
         data = read_json(path('darshan.json'), {})
         today = aarti_for(data, now())
-        if today is None or today == data.get('aarti'):
+        if today is None:
             return 'nothing to change'
+        t = data['aartiTimes']
+        old_one = isinstance(t.get('today'), dict) and t['today'].get('date', '') < now().strftime('%Y-%m-%d')
+        if today == data.get('aarti') and not old_one:
+            return 'nothing to change'
+        if old_one:
+            del t['today']  # yesterday's "Only today" is over: the usual times again
         data['aarti'] = today
         data['version'] = int(data.get('version', 0)) + 1
         write_json(path('darshan.json'), data)

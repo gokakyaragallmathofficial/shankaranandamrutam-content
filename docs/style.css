@@ -255,3 +255,26 @@ button.busy{opacity:.6;pointer-events:none}
 .aseg label { flex: 1; display: flex; flex-direction: row; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
 .aseg label:has(input:checked) { border-color: var(--saffron); background: #FFF3E0; font-weight: 600; }
 .meta.aday.today { background: #FFF3E0; border-radius: 8px; padding: 4px 8px; }
+/* 🪔 Aarti: Change for (only today / every weekday / every day) */
+.ascope { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 6px 0 10px; }
+.ascope .aslabel { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--soft); padding: 8px 12px 4px; }
+.ascope label.aopt { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 10px 12px; border-top: 1px solid var(--line); cursor: pointer; }
+.ascope label.aopt > span { display: flex; flex-direction: column; gap: 2px; }
+.ascope label.aopt:has(input:checked) { background: #FFF3E0; }
+.ascope label.aopt input { width: 20px; height: 20px; accent-color: var(--saffron); flex: none; margin: 0; }
+.aone { background: #FFF8E1; border: 1px solid #FFE0B2; border-radius: 10px; padding: 8px 10px; margin: 6px 0; }
+.aonet { font-size: 12px; font-weight: 700; color: #8A5A00; text-transform: uppercase; letter-spacing: .04em; }
+
+/* v1.0.2 Features tabs: App features · Side menu · Home screen */
+.ftabs { display: flex; gap: 4px; background: #F3ECE4; border-radius: 14px; padding: 4px; margin: 8px 0 12px; }
+.ftabs button { flex: 1; border: 0; background: transparent; border-radius: 10px; padding: 9px 6px; font-weight: 600; color: var(--soft); box-shadow: none; }
+.ftabs button.on { background: #fff; color: var(--saffron); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.fgroup { margin: 14px 0 0; }
+.fghead { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--soft); margin: 0 0 6px 4px; }
+.fcard { border: 1px solid var(--line); border-radius: 14px; background: #fff; overflow: hidden; }
+.fcard label.fline { padding: 10px 12px; }
+.fcard label.fline:last-child { border-bottom: 0; }
+.fbadge { background: #FFF3E0; border-radius: 10px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 20px !important; }
+.fchg { color: #9A6B00; font-weight: 700; }
+.fnote { font-size: 12px; }
+.fneeds { color: #9A6B00; }
