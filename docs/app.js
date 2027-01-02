@@ -81,7 +81,7 @@ function daysLeft() {
 }
 function fmtDay(ymd) {
   if (!ymd) return '';
-  return new Date(ymd + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(ymd + 'T12:00:00').toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 function plusDays(n) {
   const d = new Date(Date.now() + n * DAY);
@@ -313,7 +313,7 @@ function until(a) {
 const waiting = (a, at = Date.now()) => !!(a.publish_at && Date.parse(a.publish_at) > at);
 const ymdIST = t => new Date(t + 5.5 * 3600e3).toISOString().slice(0, 10);
 const addDays = (ymd, n) => ymdIST(Date.parse(ymd + 'T12:00:00+05:30') + n * DAY);
-const shortDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+const shortDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString(dateLocale(), { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
 function countdown(ymd) {
   const d = Math.round((dayStart(ymd) - dayStart(ymdIST(Date.now()))) / DAY);
   return d > 1 ? `${d} days to go` : d === 1 ? 'Tomorrow' : d === 0 ? 'Today' : '';
@@ -324,8 +324,8 @@ function to12(hhmm) {
   const ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12;
   return `${h}:${String(m).padStart(2, '0')} ${ap}`;
 }
-const fmtTime = t => new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-const fmtDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fmtTime = t => new Date(t).toLocaleString(dateLocale(), { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const fmtDate = ymd => new Date(ymd + 'T12:00:00+05:30').toLocaleDateString(dateLocale(), { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
 async function loadFiles(dir) {
   const files = (await listDir(dir)).filter(f => f.name.endsWith('.json'));

@@ -1,3 +1,9 @@
+/** v1.0.2: dates and times in the chosen language (ಕನ್ನಡ / मराठी / हिन्दी / English), digits 0–9. */
+function dateLocale() {
+  const c = typeof LANG !== 'undefined' && LANG && LANG.code ? LANG.code : 'en';
+  return (['kn', 'mr', 'hi'].includes(c) ? c : 'en') + '-IN-u-nu-latn';
+}
+
 /* Content tabs of the admin dashboard: books, Nudimuttu text, Utsava, Seva · Bank · UPI, Contact, Pages.
    Like the rest of the dashboard it only READS this repository and STARTS the checked form
    "Content: Save" (.github/workflows/content.yml → tools/content.py), which checks, saves,
@@ -437,7 +443,7 @@ function ncard(x, n) {
     || '<div class="hint">No videos yet. Add links with Edit.</div>'}</div>` : '';
   return `<div class="card nudi" data-id="${x.id}"><div class="num">${x.archived ? '–' : n}</div>
     <div class="body"><div class="txt">${esc(x.text)}</div>
-      <div class="meta">${links.length ? `<button class="badge" data-vids>▶ ${links.length} video${links.length > 1 ? 's' : ''} ${open ? '▴' : '▾'}</button>` : '<span>No videos</span>'}
+      <div class="meta">${links.length ? `<button class="badge" data-vids>▶ <span>Videos</span> ${links.length} ${open ? '▴' : '▾'}</button>` : '<span>No videos</span>'}
         <span>ID ${x.id}</span>${x.fix ? '<span class="badge">script fixes</span>' : ''}${x.archived ? `<span>removed ${esc(x.archived)}</span>` : ''}</div>${vids}</div>
     <div class="actions">${x.archived ? '<button data-restore>Restore</button>' : '<button data-edit>Edit</button><button data-move>Move</button><button class="danger" data-archive>Remove</button>'}</div></div>`;
 }
@@ -747,8 +753,8 @@ async function drawContact(force) {
   const c = await cload('contact.json', force);
   const host = $('#contact .ccontent');
   host.innerHTML = `<div class="card"><div class="body"><h4>${esc(c.name?.kn)}</h4><div class="meta">
-      <span>📞 ${esc(c.phone)}</span><span>🙏 Seva bookings: ${esc(c.sevaWhatsapp || c.phone + ' (same as phone)')}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span><span>🌐 ${c.website?.on ? esc(c.website.url) : 'Website: off'}</span>
-      <span>${c.social.length} social links</span></div></div><div class="actions"><button class="primary" id="ctEdit">Edit</button></div></div>`;
+      <span>📞 ${esc(c.phone)}</span><span>🙏 <span>Seva bookings:</span> ${c.sevaWhatsapp ? esc(c.sevaWhatsapp) : `${esc(c.phone)} <span>(same as phone)</span>`}</span><span>✉ ${esc(c.email)}</span><span>📍 ${esc(c.place?.kn)}</span><span>🌐 ${c.website?.on ? esc(c.website.url) : 'Website: off'}</span>
+      <span><span>Social links:</span> ${c.social.length}</span></div></div><div class="actions"><button class="primary" id="ctEdit">Edit</button></div></div>`;
   $('#ctEdit').onclick = () => contactForm(c);
 }
 
@@ -883,7 +889,7 @@ async function drawSankalpa(force) {
   const bad = sankalpaProblem(s);
   host.innerHTML = `<div class="card"><div class="body">
       <h4>📿 ${esc(s.button?.kn || '')} <span class="badge" style="background:${s.enabled ? 'var(--saffron)' : '#9E9E9E'}">${s.enabled ? 'On in the app' : 'Off'}</span></h4>
-      <div class="meta"><span>${s.chapters} chapters in 7 days</span><span>⏰ Default reminder ${esc(s.reminder)}</span><span>Version ${s.version || 1}</span></div>
+      <div class="meta"><span><span>Chapters in 7 days:</span> ${s.chapters}</span><span>⏰ <span>Default reminder</span> ${esc(s.reminder)}</span><span>Version ${s.version || 1}</span></div>
       ${bad ? `<div class="banner bad">${esc(bad)}</div>` : ''}
       <table class="sktable"><thead><tr><th>Day</th><th>Chapters</th><th>Count</th><th>Note (ಕನ್ನಡ)</th></tr></thead><tbody>${rows}</tbody></table>
       <p class="hint">Devotees who already started a sankalpa keep the plan they started with. A change here applies to sankalpas started after it.</p>
@@ -1125,7 +1131,7 @@ async function drawPages(force) {
       <div class="row"><button type="button" data-addb="text">＋ Paragraph</button><button type="button" data-addb="heading">＋ Heading</button>
         <button type="button" data-addb="image">＋ Picture</button><span style="flex:1"></span>
         <button class="primary" type="submit">Save page</button></div>
-      <p class="hint">Pictures: <a href="${MEDIA_UPLOAD}${root()}content/media" target="_blank" rel="noopener">upload on GitHub</a> first (they show full width, never cropped). The app's built-in banner and signature are kept as they are.</p>
+      <p class="hint"><span>Pictures:</span> <a href="${MEDIA_UPLOAD}${root()}content/media" target="_blank" rel="noopener">upload on GitHub</a> <span>first (they show full width, never cropped). The app's built-in banner and signature are kept as they are.</span></p>
     </form>` : ''}`;
   $('#pgSel').onchange = e => guard(async () => { C.page = e.target.value; await drawPages(); });
   $$('[data-lang]', host).forEach(b => b.onclick = () => guard(async () => { C.lang = b.dataset.lang; await drawPages(); }));
@@ -1168,6 +1174,7 @@ async function drawPages(force) {
 }
 
 // ---------------- ⚙ Features (v9.24): on/off switches for the new features ----------------
+// v1.0.2: three tabs: App features · Side menu ☰ · Home screen. Side menu and Home lines: a missing key = On.
 
 const FEATURE_LIST = [
   ['family', '🙏', 'Family blessings', 'Side menu “ನನ್ನ ಕುಟುಂಬ” and the morning blessing notifications'],
@@ -1179,29 +1186,152 @@ const FEATURE_LIST = [
   ['darshan', '🛕', 'Darshan timings', 'Side menu “ದರ್ಶನ ಸಮಯ”, the open/closed pill on Home, aarti reminders (set the times in 🛕 Darshan)'],
 ];
 
+/** Side menu lines in the devotee app's groups. [key, icon, ಕನ್ನಡ, English, where]:
+ *  where 'menu' = features.json menu.<key>; 'f' = the App features switch of that name (same setting);
+ *  'always' = no switch (Settings); 'contact' = set in Contact. */
+const MENU_GROUPS = [
+  ['ದಿನನಿತ್ಯ', 'Daily', [
+    ['updates', '📢', 'ಹೊಸದೇನು', 'What’s new', 'menu'],
+    ['panchang', '🌅', 'ಇಂದಿನ ಪಂಚಾಂಗ', 'Today’s panchanga', 'menu'],
+    ['japa', '📿', 'ಜಪ ಮಾಲೆ', 'Japa mala', 'menu'],
+    ['darshan', '🛕', 'ದರ್ಶನ ಸಮಯ', 'Darshan timings', 'f'],
+    ['sankalpa', '🙏', 'ಸಪ್ತಾಹ ಸಂಕಲ್ಪ', 'Saptaha sankalpa', 'menu'],
+    ['prayers', '🕯', 'ಪ್ರಾರ್ಥನೆ', 'Prayer', 'f'],
+    ['family', '👪', 'ನನ್ನ ಕುಟುಂಬ', 'My family', 'f']]],
+  ['ಸೇವೆ', 'Seva', [
+    ['sevaReceipts', '🧾', 'ನನ್ನ ಸೇವೆಗಳು', 'My sevas', 'f'],
+    ['annadana', '🍚', 'ಅನ್ನದಾನ ದಿನಗಳು', 'Annadana days', 'f']]],
+  ['ಮಾಹಿತಿ', 'About', [
+    ['book', '📖', 'ಗ್ರಂಥ ಪರಿಚಯ', 'About the book (8 pages)', 'menu'],
+    ['itihasa', '🛕', 'ಶ್ರೀ ಮಠದ ಇತಿಹಾಸ', 'History of the Math', 'menu'],
+    ['nannaBagge', '👤', 'ನನ್ನ ಬಗ್ಗೆ', 'About me', 'menu'],
+    ['contact', '☎', 'ಸಂಪರ್ಕಿಸಿ', 'Contact', 'menu'],
+    ['website', '🌐', 'ಶ್ರೀ ಮಠದ ವೆಬ್‌ಸೈಟ್', 'Math website', 'contact']]],
+  ['ಆ್ಯಪ್', 'App', [
+    ['settings', '⚙', 'ಸೆಟ್ಟಿಂಗ್ಸ್', 'Settings', 'always'],
+    ['share', '📤', 'ಅಪ್ಲಿಕೇಶನ್ ಹಂಚಿರಿ', 'Share the app', 'menu']]],
+];
+
+const HOME_GROUPS = [
+  ['', 'Top of the Home screen', [
+    ['slides', '🖼', 'ಮೇಲಿನ ಚಿತ್ರಗಳು', 'Photo slides at the top'],
+    ['darshanPill', '🛕', 'ದರ್ಶನ ಸ್ಥಿತಿ', 'Darshan open/closed pill'],
+    ['nextFest', '📅', 'ಮುಂದಿನ ಉತ್ಸವ', 'Next festival']]],
+  ['', 'Cards', [
+    ['kavyaLahari', '📜', 'ಕಾವ್ಯ ಲಹರಿ', 'Kavya Lahari'],
+    ['kavyaSudha', '📖', 'ಕಾವ್ಯ ಸುಧಾ', 'Kavya Sudha'],
+    ['kavyamruta', '🪷', 'ಕಾವ್ಯಾಮೃತ', 'Kavyamruta'],
+    ['parampare', '🎵', 'ಗುರು ಪರಂಪರೆ ಹಾಡುಗಳು', 'Guru parampare songs'],
+    ['siddhaStory', '📕', 'ಶ್ರೀ ಸಿದ್ಧ ಶಂಕರ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'Siddha Shankar charitre'],
+    ['guruCharite', '📗', 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಚರಿತ್ರೆ', 'Shankarananda charitre'],
+    ['guruStuti', '🙏', 'ಶ್ರೀ ಶಂಕರಾನಂದ ಸ್ವಾಮಿ ಸ್ತುತಿ', 'Shankarananda stuti'],
+    ['nudimuttu', '💬', 'ನುಡಿಮುತ್ತುಗಳು', 'Nudimuttu'],
+    ['audio', '🎧', 'ಭಜನೆ ಮತ್ತು ಪ್ರವಚನ', 'Bhajane and pravachana'],
+    ['utsava', '🎉', 'ಶ್ರೀ ಮಠದ ಉತ್ಸವಗಳು', 'Utsavas'],
+    ['favourites', '❤', 'ಮೆಚ್ಚಿನವು', 'Favourites'],
+    ['seva', '🪔', 'ಸೇವೆ ಮತ್ತು ದೇಣಿಗೆ', 'Seva and donation']]],
+];
+
+let featTab = 'app';
+/** On/off of one line in a draft features.json: side menu / Home keys are On unless set false. */
+const featOn = (d, tab, key, where) => tab === 'app' || where === 'f' ? !!d[key]
+  : ((d[tab] || {})[key] !== false);
+
 async function drawFeatures(force) {
   const f = await cload('features.json', force);
   const host = $('#features .ccontent');
-  host.innerHTML = `<div class="card"><div class="body">
-      <h4>⚙ Features in the app${testTag()}</h4>
-      <p class="hint">Switch a feature on or off for every devotee. Off = it disappears from the app (menu, buttons,
+  const d = JSON.parse(JSON.stringify(f));
+  const tabs = [['app', 'App features'], ['menu', 'Side menu ☰'], ['home', 'Home screen']];
+  const sw = (tab, key, where, on) => `<input type="checkbox" class="switch" data-tab="${tab}" data-f="${key}" data-w="${where || ''}" ${on ? 'checked' : ''}>`;
+  const line = (tab, [key, icon, kn, en, where]) => {
+    const on = featOn(d, tab, key, where);
+    const right = where === 'always' ? `<span class="fstate on">Always shown</span>`
+      : where === 'contact' ? `<span class="hint fnote">Set in ☎ Contact</span>` : sw(tab, key, where, on);
+    const note = where === 'f' ? `<span class="hint fnote">Same switch as App features</span>` : '';
+    return `<label class="feat fline" data-key="${tab}.${key}">
+      <span class="ficon fbadge">${icon}</span><span class="ftext"><b class="notr">${esc(kn)}</b>
+      <span class="hint">${esc(en)} <span class="fchg" hidden>Changed</span></span>${note}</span>${right}</label>`;
+  };
+  const groups = (tab, list) => list.map(([kn, en, items]) => `<div class="fgroup">
+      <div class="fghead"><span>${esc(en)}</span>${kn ? ` · <span class="notr">${esc(kn)}</span>` : ''}</div>
+      <div class="fcard">${items.map(it => line(tab, it)).join('')}</div></div>`).join('');
+  const body = {
+    app: () => `<p class="hint">Switch a feature on or off for every devotee. Off = it disappears from the app (menu, buttons,
         notifications) with no empty gap. What devotees saved on their phone is kept, and comes back when you switch it on again.</p>
       <div class="feats">${FEATURE_LIST.map(([k, icon, name, what]) => `<label class="feat">
         <span class="ficon">${icon}</span><span class="ftext"><b>${esc(name)}</b><span class="hint">${esc(what)}</span></span>
         <span class="fstate ${f[k] ? 'on' : ''}">${f[k] ? 'On' : 'Off'}</span>
-        <input type="checkbox" class="switch" data-f="${k}" ${f[k] ? 'checked' : ''}></label>`).join('')}</div>
-      <div class="row" style="margin-top:12px;align-items:center"><button class="primary" id="featSave" disabled>Save</button>
+        ${sw('app', k, '', f[k])}</label>`).join('')}</div>`,
+    menu: () => `<p class="hint">Choose which lines devotees see in the ☰ side menu. A line that is off is hidden; its page and saved data stay. Changes reach phones when they next sync.</p>
+      <p class="hint fneeds">Works in devotee app 1.0.2 and newer. Older versions show every line.</p>${groups('menu', MENU_GROUPS)}`,
+    home: () => `<p class="hint">Choose which cards devotees see on the devotee app’s home screen. A card that is off is hidden; its pages and saved data stay. Changes reach phones when they next sync.</p>
+      <p class="hint fneeds">Works in devotee app 1.0.2 and newer. Older versions show every card.</p>${groups('home', HOME_GROUPS)}`,
+  };
+  const saveLabel = { app: 'Save', menu: 'Save menu', home: 'Save home screen' };
+  host.innerHTML = `<div class="card"><div class="body">
+      <h4>⚙ Features in the app${testTag()}</h4>
+      <div class="ftabs" role="tablist">${tabs.map(([k, n]) => `<button type="button" role="tab" data-tab="${k}" class="${k === featTab ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>
+      <div id="featBody">${body[featTab]()}</div>
+      <div class="row fbar" style="margin-top:12px;align-items:center">
+        <button id="featCancel" disabled>Cancel</button>
+        <button class="primary" id="featSave" disabled>${esc(saveLabel[featTab])}</button>
         <span class="hint">Phones pick it up the next time the app opens (or within a few minutes).</span></div>
     </div></div>`;
-  const read = () => { const d = JSON.parse(JSON.stringify(f)); $$('[data-f]', host).forEach(c => { d[c.dataset.f] = c.checked; }); return d; };
-  host.oninput = () => {
-    $$('[data-f]', host).forEach(c => { const st = c.parentElement.querySelector('.fstate'); st.textContent = c.checked ? 'On' : 'Off'; st.classList.toggle('on', c.checked); });
-    $('#featSave').disabled = JSON.stringify(read()) === JSON.stringify(f);
+  const read = () => {
+    const x = JSON.parse(JSON.stringify(f));
+    $$('input[data-f]', host).forEach(c => {
+      const { tab, f: key, w } = c.dataset;
+      if (tab === 'app' || w === 'f') x[key] = c.checked;
+      else if (c.checked) { if (x[tab]) delete x[tab][key]; }   // On = no key (a missing key means On)
+      else x[tab] = Object.assign({}, x[tab], { [key]: false });
+    });
+    for (const t of ['menu', 'home']) if (x[t] && !Object.keys(x[t]).length) delete x[t];
+    return x;
   };
+  const changes = x => {
+    const out = [];
+    if (featTab === 'app') FEATURE_LIST.forEach(([k, , n]) => { if (!!x[k] !== !!f[k]) out.push([n, !!x[k]]); });
+    else (featTab === 'menu' ? MENU_GROUPS : HOME_GROUPS).forEach(([, , items]) => items.forEach(([k, , kn, en, w]) => {
+      if (w === 'always' || w === 'contact') return;
+      const a = featOn(f, featTab, k, w), b = featOn(x, featTab, k, w);
+      if (a !== b) out.push([`${kn} (${en})`, b]);
+    }));
+    return out;
+  };
+  host.oninput = () => {
+    $$('input[data-f]', host).forEach(c => {
+      const row = c.closest('label');
+      const st = row.querySelector('.fstate');
+      if (st) { st.textContent = c.checked ? 'On' : 'Off'; st.classList.toggle('on', c.checked); }
+      const chg = row.querySelector('.fchg');
+      if (chg) chg.hidden = c.checked === featOn(f, c.dataset.tab, c.dataset.f, c.dataset.w);
+    });
+    const dirty = JSON.stringify(read()) !== JSON.stringify(f);
+    $('#featSave').disabled = !dirty;
+    $('#featCancel').disabled = !dirty;
+  };
+  $$('.ftabs button', host).forEach(b => b.onclick = () => {
+    if (b.dataset.tab === featTab) return;
+    if (!$('#featSave').disabled && !confirm('Leave without saving your changes?')) return;
+    featTab = b.dataset.tab;
+    drawFeatures();
+  });
+  $('#featCancel').onclick = () => drawFeatures();
   $('#featSave').onclick = () => guard(async () => {
-    const d = read();
-    const changes = FEATURE_LIST.filter(([k]) => !!d[k] !== !!f[k]).map(([k, , n]) => `${n}: ${d[k] ? 'On' : 'Off'}`);
-    await saveFile('features.json', d, `Features: ${changes.join(', ')}`, `Change in the app for every devotee?\n\n${changes.join('\n')}`);
+    const x = read();
+    const ch = changes(x);
+    if (featTab === 'app') {
+      const list = ch.map(([n, on]) => `${n}: ${on ? 'On' : 'Off'}`);
+      await saveFile('features.json', x, `Features: ${list.join(', ')}`, `Change in the app for every devotee?\n\n${list.join('\n')}`);
+      return;
+    }
+    const off = ch.filter(c => !c[1]).map(c => c[0]), on = ch.filter(c => c[1]).map(c => c[0]);
+    const what = featTab === 'menu' ? 'side menu' : 'Home screen';
+    const ask = [featTab === 'menu' ? 'Change the side menu for every devotee?' : 'Change the Home screen for every devotee?',
+      off.length ? `\nHidden for every devotee:\n${off.join('\n')}` : '',
+      on.length ? `\nShown again:\n${on.join('\n')}` : ''].filter(Boolean).join('\n');
+    const label = `Features · ${what}: ${[...off.map(n => `${n} Off`), ...on.map(n => `${n} On`)].join(', ')}`;
+    await saveFile('features.json', x, label, ask);
   });
 }
 
@@ -1251,6 +1381,7 @@ function darshanProblem(d) {
     };
     const p = at.mode === 'byday' ? DWEEK.map(([k, , en]) => pair(en, (at.week || {})[k])).find(Boolean) : pair('every day', at.same);
     if (p) return p;
+    if (at.today) { const q = pair('only today', at.today); if (q) return q; }
   }
   const seen = new Set();
   for (const x of d.special || []) {
@@ -1295,6 +1426,7 @@ async function drawDarshan(force) {
   const copy = () => JSON.parse(JSON.stringify(d));
   $('#dsWeek').onclick = () => darshanWeekForm(d);
   $('#dsAarti').onclick = () => darshanAartiForm(d);
+  if ($('#dsAartiUsual')) $('#dsAartiUsual').onclick = () => aartiUseUsual(d);
   $('#dsNew').onclick = () => darshanSpecialForm(d, null);
   $$('[data-sedit]', host).forEach(b => { b.onclick = () => darshanSpecialForm(d, b.parentElement.dataset.date); });
   $$('[data-sdel]', host).forEach(b => {
@@ -1330,8 +1462,12 @@ function aartiPlan(d) {
   return { mode: 'same', same, week: Object.fromEntries(DWEEK.map(([k]) => [k, { ...same }])) };
 }
 const istWeekday = () => DWEEK[(new Date(Date.now() + 330 * 60000).getUTCDay() + 6) % 7][0];
+/** Today's usual pair (same every day, or this weekday's), without an "Only today" change. */
+const aartiUsual = plan => (plan.mode === 'byday' ? (plan.week || {})[istWeekday()] : plan.same) || {};
+/** An "Only today" change that is for today (an older one no longer counts: the nightly job removes it). */
+const aartiOne = plan => (plan.today && plan.today.date === istToday() ? plan.today : null);
 function aartiToday(plan) {
-  const p = (plan.mode === 'byday' ? (plan.week || {})[istWeekday()] : plan.same) || {};
+  const p = aartiOne(plan) || aartiUsual(plan);
   return ['m', 'e'].filter(k => p[k]).map(k => ({ name: AARTI_NAMES[k], time: p[k] }));
 }
 const ampm = t => {
@@ -1339,45 +1475,87 @@ const ampm = t => {
   const [h, m] = t.split(':').map(Number);
   return `${(h + 11) % 12 + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 };
+const dayEn = k => DWEEK.find(x => x[0] === k)[2];
 
 function aartiCard(d) {
-  const p = aartiPlan(d), today = istWeekday();
+  const p = aartiPlan(d), today = istWeekday(), one = aartiOne(p), u = aartiUsual(p);
   const rows = p.mode === 'byday'
     ? DWEEK.map(([k, kn, en]) => `<div class="meta aday${k === today ? ' today' : ''}"><span><b>${kn}</b> <span>${en}</span>${k === today ? ' <span class="fstate on">Today</span>' : ''}</span>
         <span>☀ ${ampm((p.week[k] || {}).m)}</span><span>🌙 ${ampm((p.week[k] || {}).e)}</span></div>`).join('')
     : `<div class="meta"><span>☀ Morning aarti <b>${ampm(p.same.m)}</b></span><span>🌙 Evening aarti <b>${ampm(p.same.e)}</b></span></div>`;
+  const oneBox = one ? `<div class="aone"><div class="aonet"><span>Today only</span> · <span class="notr">${istToday()}</span></div>
+      <div class="meta"><span>☀ Morning aarti <b>${ampm(one.m)}</b></span><span>🌙 Evening aarti <b>${ampm(one.e)}</b></span></div>
+      <p class="hint">The usual times come back by themselves tomorrow at 12:01 AM. Next week is not changed.</p>
+      <div class="row"><button id="dsAartiUsual">Use the usual times today</button></div></div>` : '';
   return `<div class="card"><div class="body"><h4>🪔 Aarti times <span class="fstate on">${p.mode === 'byday' ? 'By day' : 'Same every day'}</span></h4>
+      ${oneBox}
+      ${one ? `<div class="meta"><span>Usual today:</span><span>☀ ${ampm(u.m)}</span><span>🌙 ${ampm(u.e)}</span></div>` : ''}
       <div class="list">${rows}</div>
       <p class="hint">Devotees see these in ದರ್ಶನ ಸಮಯ and their aarti reminder follows them.${p.mode === 'byday' ? ' Each day’s times go to the app just after midnight.' : ''}</p>
-      <div class="row"><button class="primary" id="dsAarti">Edit aarti times</button></div></div></div>`;
+      <div class="row"><button class="primary" id="dsAarti">Change aarti time</button></div></div></div>`;
 }
 
+/** Back to the usual times today: the "Only today" change is removed. */
+function aartiUseUsual(d) {
+  const x = JSON.parse(JSON.stringify(d));
+  x.aartiTimes = aartiPlan(d);
+  delete x.aartiTimes.today;
+  x.aarti = aartiToday(x.aartiTimes);
+  guard(() => saveDarshan(x, 'Darshan: usual aarti times today', 'Use the usual aarti times today?'));
+}
+
+/** Change for: only today (the default), every <this weekday>, or every day (same every day or by day). */
 function darshanAartiForm(d) {
-  const p = aartiPlan(d);
+  const p = aartiPlan(d), wk = istWeekday(), u = aartiUsual(p), one = aartiOne(p);
   const pair = (pre, v) => `<div class="row"><label>☀ Morning aarti<input type="time" name="${pre}.m" value="${esc(v.m || '')}"></label>
     <label>🌙 Evening aarti<input type="time" name="${pre}.e" value="${esc(v.e || '')}"></label></div>`;
-  const f = dialog(`<h2>🪔 Aarti times${testTag()}</h2>
-    <div class="aseg" role="radiogroup" aria-label="Aarti times"><label><input type="radio" name="mode" value="same" ${p.mode !== 'byday' ? 'checked' : ''}> Same every day</label>
-      <label><input type="radio" name="mode" value="byday" ${p.mode === 'byday' ? 'checked' : ''}> By day</label></div>
-    <div id="arSame" ${p.mode === 'byday' ? 'hidden' : ''}>${pair('same', p.same || {})}</div>
-    <div id="arWeek" ${p.mode === 'byday' ? '' : 'hidden'}>
-      ${DWEEK.map(([k, kn, en]) => `<h3 style="margin:12px 0 0">${kn} · ${en}</h3>${pair(`w.${k}`, (p.week || {})[k] || {})}`).join('')}
-      <div class="row"><button type="button" id="arCopy">Use Monday’s times for every day</button></div></div>
+  const opt = (v, title, hint, on) => `<label class="aopt"><input type="radio" name="scope" value="${v}" ${on ? 'checked' : ''}>
+    <span><b>${title}</b><span class="hint">${hint}</span></span></label>`;
+  const f = dialog(`<h2>🪔 Change aarti time${testTag()}</h2>
+    <div class="ascope" role="radiogroup" aria-label="Change for"><div class="aslabel">Change for</div>
+      ${opt('today', 'Only today', `<span>Usual times come back tomorrow</span> · <span class="notr">${istToday()}</span>`, true)}
+      ${opt('weekday', `<span>Every</span> <span>${dayEn(wk)}</span>`, 'Changes the weekly By-day time', false)}
+      ${opt('all', 'Every day', 'Same every day, or a time for each day of the week', false)}</div>
+    <div id="arOne">${pair('one', one || u)}
+      <p class="hint"><span>Usual today:</span> <span class="notr">${ampm(u.m)} · ${ampm(u.e)}</span></p></div>
+    <div id="arWk" hidden>${pair('wk', u)}</div>
+    <div id="arAll" hidden>
+      <div class="aseg" role="radiogroup" aria-label="Aarti times"><label><input type="radio" name="mode" value="same" ${p.mode !== 'byday' ? 'checked' : ''}> Same every day</label>
+        <label><input type="radio" name="mode" value="byday" ${p.mode === 'byday' ? 'checked' : ''}> By day</label></div>
+      <div id="arSame" ${p.mode === 'byday' ? 'hidden' : ''}>${pair('same', p.same || {})}</div>
+      <div id="arWeek" ${p.mode === 'byday' ? '' : 'hidden'}>
+        ${DWEEK.map(([k, kn, en]) => `<h3 style="margin:12px 0 0">${kn} · ${en}</h3>${pair(`w.${k}`, (p.week || {})[k] || {})}`).join('')}
+        <div class="row"><button type="button" id="arCopy">Use Monday’s times for every day</button></div></div></div>
     <p class="hint">Leave a time empty for no aarti then. Only the times change; the names stay “Morning aarti” and “Evening aarti” in all four languages.</p>`,
   form => {
     const x = read(), bad = darshanProblem(x);
     if (bad) return bad;
     if (JSON.stringify(x) === JSON.stringify(d)) return 'Nothing has changed.';
-    guard(() => saveDarshan(x, 'Darshan: aarti times', 'Save these aarti times to the app?'));
+    const sc = scope();
+    guard(() => saveDarshan(x, sc === 'today' ? 'Darshan: aarti time today only' : 'Darshan: aarti times',
+      sc === 'today' ? 'Change today’s aarti time?' : 'Save these aarti times to the app?'));
     return '';
   });
   const v = n => f.elements[n].value;
+  const scope = () => f.querySelector('input[name=scope]:checked').value;
   const read = () => {
-    const x = JSON.parse(JSON.stringify(d));
-    const mode = f.querySelector('input[name=mode]:checked').value;
-    x.aartiTimes = { mode, same: { m: v('same.m'), e: v('same.e') },
-      week: Object.fromEntries(DWEEK.map(([k]) => [k, { m: v(`w.${k}.m`), e: v(`w.${k}.e`) }])) };
-    x.aarti = aartiToday(x.aartiTimes);
+    const x = JSON.parse(JSON.stringify(d)), t = aartiPlan(d), sc = scope();
+    if (sc === 'today') {
+      t.today = { date: istToday(), m: v('one.m'), e: v('one.e') };
+    } else {
+      delete t.today;   // a lasting change: today follows it too
+      if (sc === 'weekday') {
+        if (t.mode !== 'byday') t.week = Object.fromEntries(DWEEK.map(([k]) => [k, { ...(t.same || {}) }]));
+        t.mode = 'byday';
+        t.week[wk] = { m: v('wk.m'), e: v('wk.e') };
+      } else {
+        t.mode = f.querySelector('input[name=mode]:checked').value;
+        t.same = { m: v('same.m'), e: v('same.e') };
+        t.week = Object.fromEntries(DWEEK.map(([k]) => [k, { m: v(`w.${k}.m`), e: v(`w.${k}.e`) }]));
+      }
+    }
+    x.aartiTimes = t;
+    x.aarti = aartiToday(t);
     return x;
   };
   $('#arCopy').onclick = () => {
@@ -1385,7 +1563,8 @@ function darshanAartiForm(d) {
     f.oninput();
   };
   f.oninput = () => {
-    const by = f.querySelector('input[name=mode]:checked').value === 'byday';
+    const sc = scope(), by = f.querySelector('input[name=mode]:checked').value === 'byday';
+    $('#arOne').hidden = sc !== 'today'; $('#arWk').hidden = sc !== 'weekday'; $('#arAll').hidden = sc !== 'all';
     $('#arSame').hidden = by; $('#arWeek').hidden = !by;
     $('.err', f).textContent = darshanProblem(read());
   };
@@ -1517,7 +1696,7 @@ async function drawBlessings(force) {
     <div class="list">${BLESS_TYPES.map(([t, n]) => `<div class="card"><div class="body"><h4>${n}</h4>
       <div class="meta"><span>${esc(b[t].title.kn)}</span><span>${esc(b[t].line.kn)}</span></div>
       <div class="meta"><span>${esc(b[t].title.en)}</span><span>${esc(b[t].line.en)}</span></div></div></div>`).join('')}
-      <div class="meta"><span>⏰ Default time ${esc(b.time)}</span><span>Version ${b.version || 1}</span></div></div>`;
+      <div class="meta"><span>⏰ <span>Default time</span> ${esc(b.time)}</span><span>Version ${b.version || 1}</span></div></div>`;
   $('#blEdit').onclick = () => blessingsForm(b);
 }
 
@@ -1831,16 +2010,16 @@ async function drawPhotos(force) {
   host.innerHTML = `<div class="card"><div class="body"><h4>👤 ನನ್ನ ಬಗ್ಗೆ · About Me${testTag()}</h4>
       <div class="meta"><span>The first photo is the round photo. Others show on the page below it, in all 4 languages.</span></div>
       <div class="pgrid">${about.map((b, k) => `<figure><img src="${esc(img(b.image))}" alt="">
-        <figcaption>${k === 0 ? 'Round photo' : `Photo ${k + 1}`}${b.image === 'me' ? ' (built into the app)' : ''}</figcaption>
+        <figcaption><span>${k === 0 ? 'Round photo' : `Photo ${k + 1}`}</span>${b.image === 'me' ? ' <span>(built into the app)</span>' : ''}</figcaption>
         ${k ? `<button class="danger" data-adel="${b.i}">🗑 Delete</button>` : ''}</figure>`).join('')}</div></div>
       <div class="actions"><button class="primary" id="aboutCover">📷 Change round photo</button><button id="aboutAdd">＋ Add photos</button></div></div>`
     + fest.festivals.filter(f => !f.archived).map(f => {
       const list = idx[f.id] || [];
-      return `<div class="card"><div class="body"><h4>🎉 ${esc(f.name?.kn)} <span class="soft">· ${list.length} photos</span></h4>
-        <div class="meta"><span>Shown in the app's ${esc(f.name?.en)} gallery (live and test share the gallery).</span></div>
+      return `<div class="card"><div class="body"><h4>🎉 ${esc(f.name?.kn)} <span class="soft">· <span>Photos</span> ${list.length}</span></h4>
+        <div class="meta"><span><span>Gallery in the app:</span> <span class="notr">${esc(f.name?.en)}</span> · <span>live and test share the gallery</span></span></div>
         <div class="pgrid">${list.slice(-12).reverse().map(p => `<figure><img loading="lazy" src="${RAW_MAIN()}thumbs/${esc(f.id)}/${esc(p.name)}" alt="">
           <figcaption>${esc(p.name)}</figcaption><button class="danger" data-fdel="${esc(f.id)}/${esc(p.name)}">🗑 Delete</button></figure>`).join('')}
-          ${list.length > 12 ? `<p class="soft">…and ${list.length - 12} older photos.</p>` : ''}</div></div>
+          ${list.length > 12 ? `<p class="soft"><span>Older photos not shown:</span> ${list.length - 12}</p>` : ''}</div></div>
         <div class="actions"><button class="primary" data-fadd="${esc(f.id)}">＋ Add photos</button></div></div>`;
     }).join('');
   $('#aboutCover').onclick = () => photoForm({ kind: 'about', op: 'cover', title: 'Change the round photo', multi: false });

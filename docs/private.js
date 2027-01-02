@@ -43,7 +43,7 @@ function fb() {
 const ch = () => (S.target === 'test' ? 'test' : 'live');
 const when = t => {
   const d = t?.toDate ? t.toDate() : t ? new Date(t) : null;
-  return d ? d.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  return d ? d.toLocaleString(dateLocale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 };
 const LANG_NAME = { kn: 'ಕನ್ನಡ', mr: 'मराठी', hi: 'हिन्दी', en: 'English' };
 const host = page => $(`#${page} .ccontent`);
@@ -106,7 +106,7 @@ async function load(coll) {
   return rows;
 }
 
-const userLine = () => `<div class="row" style="align-items:center"><span class="soft" style="flex:1">Signed in as ${esc(P.user.email)}${S.target === 'test' ? ' · showing TEST requests' : ''}</span>
+const userLine = () => `<div class="row" style="align-items:center"><span class="soft" style="flex:1"><span>Signed in as</span> <span class="notr">${esc(P.user.email)}</span>${S.target === 'test' ? ' · <span>showing TEST requests</span>' : ''}</span>
   <button data-reload>↻ Reload</button><button data-gout>Sign out of Google</button></div>`;
 function wireUser(page) {
   $('[data-reload]', host(page)).onclick = () => guard(() => privShow(page, true));
@@ -267,7 +267,7 @@ async function drawSevaPay() {
 
 // ---------------- 🍚 Annadana ----------------
 
-const day = ymd => new Date(ymd + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', weekday: 'short' });
+const day = ymd => new Date(ymd + 'T12:00:00').toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short', year: 'numeric', weekday: 'short' });
 
 async function drawAnnadana(force) {
   const [all, pub, pays] = await Promise.all([load('annadana'), cload('annadana.json', force), load('seva_payments')]);
@@ -422,8 +422,8 @@ function sumStats(rows, from, to) {
 }
 const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n);
 const trend = (now, before) => (!before ? '' : now >= before
-  ? `<div class="up">▲ ${pct(now - before, before)}% vs the days before</div>`
-  : `<div class="down">▼ ${pct(before - now, before)}% vs the days before</div>`);
+  ? `<div class="up">▲ ${pct(now - before, before)}% <span>vs the days before</span></div>`
+  : `<div class="down">▼ ${pct(before - now, before)}% <span>vs the days before</span></div>`);
 
 async function songTitle(key) {
   // "KavyaLahari_json#12" (dots become _ in Firestore) → the song's title
@@ -458,7 +458,7 @@ async function drawUsage(force) {
       <i><b style="width:${pct(n, total)}%"></b></i><em>${pct(n, total)}%</em></div>`).join('') || '<div class="hint">No numbers yet.</div>';
   const nothing = !Object.keys(t.days).length;
   host('usage').innerHTML = userLine()
-    + `<h3 style="margin:8px 0">📊 Usage · ${S.target === 'test' ? 'Test app' : 'Live app'}</h3>
+    + `<h3 style="margin:8px 0">📊 <span>Usage</span> · <span>${S.target === 'test' ? 'Test app' : 'Live app'}</span></h3>
        <div><div class="tabs">${[['1', 'Yesterday'], ['7', '7 days'], ['30', '30 days']].map(([k, n]) =>
          `<button data-tab="${k}" class="${P.tab.usage === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>`
     + (nothing ? `<div class="banner">No numbers for these days yet. Phones send one total a day, so yesterday's numbers come in today.</div>` : '')
@@ -466,18 +466,18 @@ async function drawUsage(force) {
         <div class="kpi"><b>${fmt(avg)}</b><span>Phones a day that opened the app${span > 1 ? ' (average)' : ''}</span>${trend(avg, pavg)}</div>
         <div class="kpi"><b>${fmt(t.opens)}</b><span>Page opens</span>${trend(t.opens, prev.opens)}</div>
         <div class="kpi"><b>${pct(t.notifOpen, t.phones)}%</b><span>Opened the panchang notification</span></div>
-        <div class="kpi${crashCount ? ' bad' : ''}" data-go-crash><b>${fmt(crashCount)}</b><span>Crashes${crashPhones ? ` · ${crashPhones} phone model${crashPhones > 1 ? 's' : ''}` : ''}</span>
-          <div class="${crashCount ? 'down' : 'up'}">${crashFree}% crash-free</div></div></div>`
+        <div class="kpi${crashCount ? ' bad' : ''}" data-go-crash><b>${fmt(crashCount)}</b><span><span>Crashes</span>${crashPhones ? ` · <span>Phone models</span> ${crashPhones}` : ''}</span>
+          <div class="${crashCount ? 'down' : 'up'}">${crashFree}% <span>crash-free</span></div></div></div>`
     + `<div class="card"><div class="body"><h4>Most-opened pages</h4>
         ${pages.map(([k, n], i) => `<div class="ubar wide${i >= 6 ? ' more' : ''}"${i >= 6 ? ' hidden' : ''}><span>${esc(pageName(k))}</span><i><b style="width:${pct(n, pmax)}%"></b></i><em>${fmt(n)}</em></div>`).join('') || '<div class="hint">No numbers yet.</div>'}
-        ${pages.length > 6 ? `<a href="#" data-allpages>Show all ${pages.length} pages ›</a>` : ''}</div></div>`
+        ${pages.length > 6 ? `<a href="#" data-allpages><span>Show all pages</span> (${pages.length}) ›</a>` : ''}</div></div>`
     + `<div class="ugrid">
         <div class="card"><div class="body"><h4>Phones per day</h4><div class="cols-chart">${days.map(d => `<div title="${d}: ${t.days[d] || 0}">
-          <i style="height:${Math.round((100 * (t.days[d] || 0)) / dmax)}%"></i><span>${span > 7 ? d.slice(8) : new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short' })}</span></div>`).join('')}</div></div></div>
+          <i style="height:${Math.round((100 * (t.days[d] || 0)) / dmax)}%"></i><span>${span > 7 ? d.slice(8) : new Date(d + 'T12:00:00').toLocaleDateString(dateLocale(), { weekday: 'short' })}</span></div>`).join('')}</div></div></div>
         <div class="card"><div class="body"><h4>Most-read songs</h4>${songs.map(([n, c]) => `<div class="srow2"><span>${esc(n)}</span><em>${fmt(c)}</em></div>`).join('') || '<div class="hint">No numbers yet.</div>'}</div></div>
         <div class="card"><div class="body"><h4>Language</h4>${share(t.langs, langTotal, LANG_NAME)}</div></div>
         <div class="card"><div class="body"><h4>App version</h4>${share(t.vers, verTotal)}</div></div></div>`
-    + `<div class="card crashes" id="crashCard"><div class="body"><h4>🐞 Crashes${span === 1 ? ' yesterday' : ` in the last ${span} days`}</h4>
+    + `<div class="card crashes" id="crashCard"><div class="body"><h4>🐞 <span>${span === 1 ? 'Crashes yesterday' : 'Crashes, last days:'}</span>${span === 1 ? '' : ` ${span}`}</h4>
         ${openSigs.map(x => `<div class="crow" data-sig="${esc(x.sig || x.id)}"><div><b class="n">${fmt(x.count)}×</b> ${esc(pageName(String(x.page || '?')))} · ${esc(String(x.error || '').slice(0, 90))}
           <div class="hint">v${esc(x.ver || '?')} · Android ${esc(x.android || '?')} · ${esc((x.models || []).join(', '))} · last ${esc(when(x.last))}</div></div>
           <div class="actions"><button data-copy>Copy for developer</button><button data-fixed>✓ Mark fixed</button></div></div>`).join('')
